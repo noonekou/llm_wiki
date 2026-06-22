@@ -8,7 +8,7 @@ import type { AzureModelFamily } from "@/stores/wiki-store"
  * dispatch code in `src/lib/llm-providers.ts` still branches on the
  * lower-level `provider` field — presets just populate the config.
  */
-export type CustomApiMode = "chat_completions" | "anthropic_messages"
+export type CustomApiMode = "chat_completions" | "responses" | "anthropic_messages"
 
 export type Provider =
   | "openai"

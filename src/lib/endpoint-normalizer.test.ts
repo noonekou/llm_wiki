@@ -127,6 +127,26 @@ describe("normalizeEndpoint — anthropic_messages mode", () => {
   })
 })
 
+describe("normalizeEndpoint — responses mode", () => {
+  it("leaves a well-formed /v1 base untouched", () => {
+    const r = normalizeEndpoint("https://api.openai.com/v1", "responses")
+    expect(r.normalized).toBe("https://api.openai.com/v1")
+    expect(r.changed).toBe(false)
+  })
+
+  it("strips pasted /responses", () => {
+    const r = normalizeEndpoint("https://api.openai.com/v1/responses", "responses")
+    expect(r.normalized).toBe("https://api.openai.com/v1")
+    expect(r.changed).toBe(true)
+    expect(r.warning).toMatch(/responses/)
+  })
+
+  it("warns when the URL is a bare host with no version path", () => {
+    const r = normalizeEndpoint("https://api.openai.com", "responses")
+    expect(r.warning).toMatch(/v1|version/i)
+  })
+})
+
 describe("normalizeEndpoint — URL well-formedness catches", () => {
   it("flags a 5-octet IP-shaped host as malformed (real user paste)", () => {
     // Real user paste: "http://192.168.1.1.50:8000/v1".

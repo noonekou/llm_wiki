@@ -8,7 +8,7 @@ import { DEFAULT_SOURCE_WATCH_CONFIG } from "@/lib/source-watch-config"
  * etc.), so this field is ignored for them. `undefined` defaults to
  * `chat_completions` for backward compatibility with pre-0.3.7 configs.
  */
-export type CustomApiMode = "chat_completions" | "anthropic_messages"
+export type CustomApiMode = "chat_completions" | "responses" | "anthropic_messages"
 export type AzureModelFamily = "auto" | "gpt5"
 export type ReasoningMode = "auto" | "off" | "low" | "medium" | "high" | "max" | "custom"
 

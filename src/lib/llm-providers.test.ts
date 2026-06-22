@@ -523,6 +523,72 @@ describe("Ollama / custom (chat_completions) — vision content", () => {
   })
 })
 
+describe("Custom responses wire", () => {
+  it("posts to /responses and maps system text to instructions", () => {
+    const cfg = mkConfig({
+      provider: "custom",
+      customEndpoint: "https://gateway.example.com/v1",
+      apiMode: "responses",
+      model: "gpt-5.4",
+    })
+    const provider = getProviderConfig(cfg)
+    expect(provider.url).toBe("https://gateway.example.com/v1/responses")
+    const body = provider.buildBody(
+      [
+        { role: "system", content: "Be terse." },
+        { role: "assistant", content: "Earlier I said hello." },
+        { role: "user", content: "Reply with pong." },
+      ],
+      { max_tokens: 16, reasoning: { mode: "off" } },
+    ) as {
+      model: string
+      instructions: string
+      input: Array<{ role: string; content: unknown }>
+      max_output_tokens: number
+      reasoning: { effort: string }
+      stream: boolean
+    }
+    expect(body.model).toBe("gpt-5.4")
+    expect(body.instructions).toBe("Be terse.")
+    expect(body.input).toEqual([
+      { role: "assistant", content: "Earlier I said hello." },
+      { role: "user", content: "Reply with pong." },
+    ])
+    expect(body.max_output_tokens).toBe(16)
+    expect(body.reasoning).toEqual({ effort: "none" })
+    expect(body.stream).toBe(true)
+  })
+
+  it("emits Responses-style multimodal input blocks", () => {
+    const cfg = mkConfig({
+      provider: "custom",
+      customEndpoint: "http://127.0.0.1:8000/v1",
+      apiMode: "responses",
+      model: "gpt-5.4",
+    })
+    const body = getProviderConfig(cfg).buildBody([visionMessage()]) as {
+      input: Array<{ content: unknown }>
+    }
+    const content = body.input[0].content as Array<{ type: string }>
+    expect(content).toEqual([
+      { type: "input_text", text: "What's in this image?" },
+      { type: "input_image", image_url: `data:image/png;base64,${TINY_PNG_B64}` },
+    ])
+  })
+
+  it("parses Responses SSE output_text.delta chunks", () => {
+    const cfg = mkConfig({
+      provider: "custom",
+      customEndpoint: "https://gateway.example.com/v1",
+      apiMode: "responses",
+      model: "gpt-5.4",
+    })
+    const provider = getProviderConfig(cfg)
+    expect(provider.parseStream('data: {"type":"response.output_text.delta","delta":"pon"}')).toBe("pon")
+    expect(provider.parseStream('data: {"type":"response.output_text.done","text":"pong"}')).toBeNull()
+  })
+})
+
 describe("reasoning controls", () => {
   it("does not send thinking to legacy DeepSeek chat models that reject the field", () => {
     const cfg = mkConfig({

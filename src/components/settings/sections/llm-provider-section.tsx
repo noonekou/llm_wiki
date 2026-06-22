@@ -238,6 +238,7 @@ function PresetRow({
                 {(
                   [
                     { value: "chat_completions", labelKey: "settings.sections.llm.wireOpenAi" },
+                    { value: "responses", labelKey: "settings.sections.llm.wireResponses" },
                     { value: "anthropic_messages", labelKey: "settings.sections.llm.wireAnthropic" },
                   ] as const
                 ).map((m) => {
@@ -545,7 +546,7 @@ function ReasoningControls({
 
 interface EndpointFieldProps {
   value: string
-  mode: "chat_completions" | "anthropic_messages" | "azure"
+  mode: "chat_completions" | "responses" | "anthropic_messages" | "azure"
   placeholder: string
   onChange: (value: string) => void
 }

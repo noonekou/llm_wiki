@@ -151,6 +151,24 @@ function parseOpenAiLine(line: string): string | null {
   }
 }
 
+function parseResponsesLine(line: string): string | null {
+  if (!line.startsWith("data:")) return null
+  const data = line.slice(5).trim()
+  if (data === "[DONE]") return null
+  try {
+    const parsed = JSON.parse(data) as {
+      type?: string
+      delta?: string
+    }
+    if (parsed.type === "response.output_text.delta" && typeof parsed.delta === "string") {
+      return parsed.delta
+    }
+    return null
+  } catch {
+    return null
+  }
+}
+
 export function parseAnthropicLine(line: string): string | null {
   if (!line.startsWith("data:")) return null
   const data = line.slice(5).trim()
@@ -269,6 +287,23 @@ function buildOpenAiBody(
   return { messages: translated, stream: true, ...stripWireAgnosticOverrides(overrides) }
 }
 
+function flattenTextContent(content: string | ContentBlock[]): string {
+  if (typeof content === "string") return content
+  return content.map((b) => (b.type === "text" ? b.text : "")).join("")
+}
+
+function toResponsesContent(content: string | ContentBlock[]): unknown {
+  if (typeof content === "string") return content
+  if (content.every((b) => b.type === "text")) return flattenTextContent(content)
+  return content.map((b) => {
+    if (b.type === "text") return { type: "input_text", text: b.text }
+    return {
+      type: "input_image",
+      image_url: `data:${b.mediaType};base64,${b.dataBase64}`,
+    }
+  })
+}
+
 function stripWireAgnosticOverrides(overrides?: RequestOverrides): Omit<RequestOverrides, "reasoning"> {
   const { reasoning: _reasoning, ...rest } = overrides ?? {}
   return rest
@@ -381,6 +416,52 @@ function adaptXiaomiMimoBody(
     // non-thinking requests intact while protecting thinking requests.
     delete body.temperature
   }
+}
+
+function mapResponsesReasoning(reasoning: ReasoningConfig): Record<string, unknown> | undefined {
+  switch (reasoning.mode) {
+    case "off":
+      return { effort: "none" }
+    case "low":
+    case "medium":
+    case "high":
+      return { effort: reasoning.mode }
+    case "max":
+    case "custom":
+      return { effort: "high" }
+    default:
+      return undefined
+  }
+}
+
+function buildResponsesBody(
+  config: LlmConfig,
+  messages: ChatMessage[],
+  overrides?: RequestOverrides,
+): Record<string, unknown> {
+  assertBigModelImageSupport(config, messages)
+  const reasoning = effectiveReasoning(config, overrides)
+  const systemMessages = messages.filter((m) => m.role === "system")
+  const conversationMessages = messages.filter((m) => m.role !== "system")
+  const body: Record<string, unknown> = {
+    input: conversationMessages.map((m) => ({
+      role: m.role,
+      content: toResponsesContent(m.content),
+    })),
+    stream: true,
+  }
+  const instructions = systemMessages
+    .map((m) => flattenTextContent(m.content))
+    .filter((text) => text.trim().length > 0)
+    .join("\n\n")
+  if (instructions) body.instructions = instructions
+  if (typeof overrides?.max_tokens === "number") body.max_output_tokens = overrides.max_tokens
+  if (typeof overrides?.temperature === "number") body.temperature = overrides.temperature
+  if (typeof overrides?.top_p === "number") body.top_p = overrides.top_p
+  if (overrides?.stop !== undefined) body.stop = overrides.stop
+  const mappedReasoning = mapResponsesReasoning(reasoning)
+  if (mappedReasoning) body.reasoning = mappedReasoning
+  return body
 }
 
 function buildOpenAiCompatibleBody(
@@ -926,8 +1007,8 @@ export function getProviderConfig(config: LlmConfig): ProviderConfig {
       )
 
     case "custom": {
-      // Custom endpoints can speak either OpenAI's /chat/completions
-      // wire or Anthropic's /v1/messages wire. The field `apiMode` on
+      // Custom endpoints can speak OpenAI's /chat/completions wire,
+      // OpenAI's /responses wire, or Anthropic's /v1/messages wire. The field `apiMode` on
       // the config picks which. Default (missing) = chat_completions
       // so pre-0.3.7 configs keep working unchanged.
       const mode = config.apiMode ?? "chat_completions"
@@ -944,6 +1025,23 @@ export function getProviderConfig(config: LlmConfig): ProviderConfig {
             }
           },
           parseStream: parseAnthropicLine,
+        }
+      }
+      if (mode === "responses") {
+        const base = customEndpoint.replace(/\/+$/, "")
+        const url = /\/responses$/i.test(base) ? base : `${base}/responses`
+        return {
+          url,
+          headers: {
+            "Content-Type": JSON_CONTENT_TYPE,
+            ...(apiKey ? { Authorization: `Bearer ${apiKey}` } : {}),
+            ...((isLocalOrPrivateHttpEndpoint(url)) ? localLlmOriginHeader() : {}),
+          },
+          buildBody: (messages, overrides) => ({
+            ...buildResponsesBody(config, messages, overrides),
+            model,
+          }),
+          parseStream: parseResponsesLine,
         }
       }
       // Defense-in-depth: settings-side EndpointField normalizes URLs on
