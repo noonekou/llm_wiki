@@ -410,6 +410,75 @@ npm run tauri build    # Production build
 8. Check **Review** for items needing your attention
 9. Run **Lint** periodically to maintain wiki health
 
+## Hosted Web MVP
+
+The repo now includes a hosted API server in `server/` plus a browser-safe frontend entry that talks to it directly.
+
+### Run locally
+
+One command:
+
+```bash
+npm install
+npm run hosted
+```
+
+That starts both:
+
+- hosted API on `http://127.0.0.1:8787`
+- hosted web UI on `http://127.0.0.1:1420`
+
+Manual two-terminal mode:
+
+```bash
+# terminal 1: hosted API
+cargo run --manifest-path server/Cargo.toml
+
+# terminal 2: hosted web frontend
+npm install
+npm run dev:hosted
+```
+
+Defaults:
+
+- hosted API: `http://127.0.0.1:8787`
+- hosted web UI: Vite dev server on `http://127.0.0.1:1420`
+
+Optional overrides for the one-command launcher:
+
+```bash
+LLM_WIKI_SERVER_HOST=127.0.0.1
+LLM_WIKI_SERVER_PORT=8787
+LLM_WIKI_HOSTED_WEB_HOST=127.0.0.1
+LLM_WIKI_HOSTED_WEB_PORT=1420
+VITE_LLM_WIKI_SERVER_URL=http://127.0.0.1:8787
+```
+
+### Configure the frontend target
+
+If the hosted API is not running on `127.0.0.1:8787`, set:
+
+```bash
+export VITE_LLM_WIKI_SERVER_URL=http://your-server:8787
+npm run dev:hosted
+```
+
+For a production browser build:
+
+```bash
+npm run build:hosted
+```
+
+### Current hosted surface
+
+- project list and creation
+- member list, role update, and removal
+- file tree, wiki editing, deletion, and source uploads
+- keyword search over wiki and raw sources
+- graph fetch with a lightweight browser preview
+- conversation list, grounded chat, and reference display
+- job list, manual ingest/rescan/reindex requests, and event history
+
 ## Local HTTP API + MCP Server + AI Agent Skill
 
 LLM Wiki ships a built-in local HTTP API at `http://127.0.0.1:19828` (token-protected, `127.0.0.1`-only) so external tools — including AI agents like **Claude Code**, **Codex**, or any HTTP-capable script — can query your wiki:

@@ -13,6 +13,7 @@ import { getLastProject, getRecentProjects, saveLastProject, loadLlmConfig, load
 import { loadReviewItems, loadLintItems, loadChatHistory } from "@/lib/persist"
 import { setupAutoSave } from "@/lib/auto-save"
 import { startClipWatcher } from "@/lib/clip-watcher"
+import { isTauriRuntime } from "@/lib/runtime"
 import { AppLayout } from "@/components/layout/app-layout"
 import { WelcomeScreen } from "@/components/project/welcome-screen"
 import { CreateProjectDialog } from "@/components/project/create-project-dialog"
@@ -23,6 +24,7 @@ function applyDocumentZoom(level: number) {
 }
 
 function App() {
+  const tauriAvailable = isTauriRuntime()
   const project = useWikiStore((s) => s.project)
   const setProject = useWikiStore((s) => s.setProject)
   const setFileTree = useWikiStore((s) => s.setFileTree)
@@ -30,20 +32,22 @@ function App() {
   const setActiveView = useWikiStore((s) => s.setActiveView)
   const zoomLevel = useZoomStore((s) => s.level)
   const [showCreateDialog, setShowCreateDialog] = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(tauriAvailable)
 
   // Set up auto-save and clip watcher once on mount
   useEffect(() => {
+    if (!tauriAvailable) return
     setupAutoSave()
     startClipWatcher()
-  }, [])
+  }, [tauriAvailable])
 
   useEffect(() => {
+    if (!tauriAvailable) return
     // Apply interface zoom globally, including welcome/settings screens. We
     // scale the rem base instead of using transform: scale() so layout and
     // pointer coordinates remain native; fixed-pixel panels keep their caps.
     applyDocumentZoom(zoomLevel)
-  }, [zoomLevel])
+  }, [tauriAvailable, zoomLevel])
 
   // Dev-only helper for visually testing the update-banner UX.
   // Open dev tools and run:
@@ -54,6 +58,7 @@ function App() {
   // to clear. Gated on `import.meta.env.DEV` so the helper never
   // ships in production builds.
   useEffect(() => {
+    if (!tauriAvailable) return
     if (!import.meta.env.DEV) return
     ;(async () => {
       const storeMod = await import("@/stores/update-store")
@@ -96,7 +101,7 @@ function App() {
         )
       }
     })()
-  }, [])
+  }, [tauriAvailable])
 
   // Background update check — hydrate persisted user preferences, then
   // hit GitHub at most once every UPDATE_CHECK_CACHE_MS. Runs 1.5 s
@@ -106,6 +111,7 @@ function App() {
   // first interaction. Silent on failure; the UI in Settings → About
   // lets the user retry manually.
   useEffect(() => {
+    if (!tauriAvailable) return
     let cancelled = false
     const timer = setTimeout(async () => {
       if (cancelled) return
@@ -186,10 +192,11 @@ function App() {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [])
+  }, [tauriAvailable])
 
   // Auto-open last project on startup
   useEffect(() => {
+    if (!tauriAvailable) return
     async function init() {
       try {
         const savedZoom = await loadZoomLevel()
@@ -304,7 +311,7 @@ function App() {
       }
     }
     init()
-  }, [])
+  }, [tauriAvailable])
 
   async function handleProjectOpened(proj: WikiProject) {
     // Flush the OUTGOING project's review/lint/chat state to disk and suspend
@@ -458,6 +465,10 @@ function App() {
   }
 
   async function handleSelectRecent(proj: WikiProject) {
+    if (!tauriAvailable) {
+      window.alert(i18n.t("welcome.browserOpenUnsupported"))
+      return
+    }
     try {
       const validated = await openProject(proj.path)
       await handleProjectOpened(validated)
@@ -467,6 +478,10 @@ function App() {
   }
 
   async function handleOpenProject() {
+    if (!tauriAvailable) {
+      window.alert(i18n.t("welcome.browserOpenUnsupported"))
+      return
+    }
     const selected = await open({
       directory: true,
       multiple: false,
@@ -525,11 +540,13 @@ function App() {
           onOpenProject={handleOpenProject}
           onSelectProject={handleSelectRecent}
         />
-        <CreateProjectDialog
-          open={showCreateDialog}
-          onOpenChange={setShowCreateDialog}
-          onCreated={handleProjectOpened}
-        />
+        {tauriAvailable ? (
+          <CreateProjectDialog
+            open={showCreateDialog}
+            onOpenChange={setShowCreateDialog}
+            onCreated={handleProjectOpened}
+          />
+        ) : null}
       </>
     )
   }
@@ -537,11 +554,13 @@ function App() {
   return (
     <>
       <AppLayout onSwitchProject={handleSwitchProject} />
-      <CreateProjectDialog
-        open={showCreateDialog}
-        onOpenChange={setShowCreateDialog}
-        onCreated={handleProjectOpened}
-      />
+      {tauriAvailable ? (
+        <CreateProjectDialog
+          open={showCreateDialog}
+          onOpenChange={setShowCreateDialog}
+          onCreated={handleProjectOpened}
+        />
+      ) : null}
     </>
   )
 }

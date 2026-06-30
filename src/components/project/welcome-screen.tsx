@@ -2,6 +2,7 @@ import { useEffect, useState } from "react"
 import { FolderOpen, Plus, Clock, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { getRecentProjects, removeFromRecentProjects } from "@/lib/project-store"
+import { isTauriRuntime } from "@/lib/runtime"
 import type { WikiProject } from "@/types/wiki"
 import { useTranslation } from "react-i18next"
 
@@ -17,6 +18,7 @@ export function WelcomeScreen({
   onSelectProject,
 }: WelcomeScreenProps) {
   const { t } = useTranslation()
+  const tauriAvailable = isTauriRuntime()
   const [recentProjects, setRecentProjects] = useState<WikiProject[]>([])
 
   useEffect(() => {
@@ -40,12 +42,19 @@ export function WelcomeScreen({
           </p>
         </div>
 
+        {!tauriAvailable ? (
+          <div className="max-w-xl rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-800 dark:text-amber-200">
+            <div className="font-medium">{t("welcome.browserModeTitle")}</div>
+            <div className="mt-1 leading-6">{t("welcome.browserModeBody")}</div>
+          </div>
+        ) : null}
+
         <div className="flex gap-3">
-          <Button onClick={onCreateProject}>
+          <Button onClick={onCreateProject} disabled={!tauriAvailable}>
             <Plus className="mr-2 h-4 w-4" />
             {t("welcome.newProject")}
           </Button>
-          <Button variant="outline" onClick={onOpenProject}>
+          <Button variant="outline" onClick={onOpenProject} disabled={!tauriAvailable}>
             <FolderOpen className="mr-2 h-4 w-4" />
             {t("welcome.openProject")}
           </Button>
@@ -61,8 +70,9 @@ export function WelcomeScreen({
               {recentProjects.map((proj) => (
                 <button
                   key={proj.path}
+                  disabled={!tauriAvailable}
                   onClick={() => onSelectProject(proj)}
-                  className="group flex w-full items-center justify-between border-b px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-accent"
+                  className="group flex w-full items-center justify-between border-b px-4 py-3 text-left transition-colors last:border-b-0 hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent"
                 >
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-sm font-medium">{proj.name}</div>

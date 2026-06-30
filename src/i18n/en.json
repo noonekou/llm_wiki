@@ -24,7 +24,10 @@
   "welcome": {
     "newProject": "New Project",
     "openProject": "Open Project",
-    "recentProjects": "Recent Projects"
+    "recentProjects": "Recent Projects",
+    "browserModeTitle": "Browser mode detected",
+    "browserModeBody": "This screen is still the desktop workflow and needs the Tauri app to browse local folders. For browser-based collaboration, run `npm run hosted` instead.",
+    "browserOpenUnsupported": "Opening local projects is only available in the Tauri desktop app. For browser-based collaboration, run `npm run hosted` instead."
   },
   "sidebar": {
     "knowledge": "Knowledge",
@@ -67,6 +70,9 @@
     "requiredHint": "Enter a name, pick a language, and choose a parent directory to create the project.",
     "requiredMarker": "*",
     "browse": "Select Parent Directory",
+    "browserModeNotice": "This dialog creates a local filesystem project and requires the Tauri desktop app. In a browser, use `npm run hosted` for the hosted collaboration UI.",
+    "browserBrowseUnsupported": "Selecting a parent directory is only available in the Tauri desktop app. In a browser, use `npm run hosted` instead.",
+    "browserCreateUnsupported": "Creating a local filesystem project is only available in the Tauri desktop app. In a browser, use `npm run hosted` instead.",
     "aiOutputLanguage": "AI Output Language",
     "aiOutputLanguageHint": "All AI-generated content (wiki pages, chat replies, research output) will use this language. You can change it later in Settings → Output.",
     "pickLanguage": "Pick a language…"

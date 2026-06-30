@@ -162,3 +162,95 @@
 .legend-scroll::-webkit-scrollbar-corner {
   background: transparent;
 }
+
+.hosted-markdown {
+  color: var(--foreground);
+  line-height: 1.8;
+}
+
+.hosted-markdown > :first-child {
+  margin-top: 0;
+}
+
+.hosted-markdown h1,
+.hosted-markdown h2,
+.hosted-markdown h3,
+.hosted-markdown h4 {
+  margin-top: 1.8em;
+  margin-bottom: 0.7em;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.hosted-markdown h1 {
+  font-size: 2rem;
+}
+
+.hosted-markdown h2 {
+  font-size: 1.55rem;
+}
+
+.hosted-markdown h3 {
+  font-size: 1.2rem;
+}
+
+.hosted-markdown p,
+.hosted-markdown ul,
+.hosted-markdown ol,
+.hosted-markdown blockquote {
+  margin: 0.9em 0;
+}
+
+.hosted-markdown ul,
+.hosted-markdown ol {
+  padding-left: 1.4rem;
+}
+
+.hosted-markdown blockquote {
+  border-left: 3px solid color-mix(in oklab, var(--foreground) 12%, transparent);
+  padding-left: 1rem;
+  color: color-mix(in oklab, var(--foreground) 70%, transparent);
+}
+
+.hosted-markdown a {
+  color: color-mix(in oklab, var(--foreground) 84%, #4a7aff 16%);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.hosted-markdown code {
+  border: 1px solid color-mix(in oklab, var(--border) 80%, transparent);
+  border-radius: 0.65rem;
+  background: color-mix(in oklab, var(--card) 82%, transparent);
+  padding: 0.12rem 0.42rem;
+  font-size: 0.92em;
+}
+
+.hosted-markdown pre {
+  overflow-x: auto;
+  border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+  border-radius: 1.25rem;
+  background: color-mix(in oklab, var(--card) 84%, transparent);
+  padding: 1rem 1.1rem;
+}
+
+.hosted-markdown pre code {
+  border: 0;
+  background: transparent;
+  padding: 0;
+}
+
+.hosted-markdown table {
+  width: 100%;
+  overflow: hidden;
+  border-collapse: collapse;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in oklab, var(--border) 85%, transparent);
+}
+
+.hosted-markdown th,
+.hosted-markdown td {
+  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  padding: 0.7rem 0.85rem;
+  text-align: left;
+}

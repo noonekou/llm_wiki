@@ -24,7 +24,10 @@
   "welcome": {
     "newProject": "新建项目",
     "openProject": "打开项目",
-    "recentProjects": "最近项目"
+    "recentProjects": "最近项目",
+    "browserModeTitle": "当前是浏览器模式",
+    "browserModeBody": "这个页面仍然是桌面端工作流，需要 Tauri 桌面应用才能访问本地目录。要在网页里协作管理，请改用 `npm run hosted`。",
+    "browserOpenUnsupported": "打开本地项目只在 Tauri 桌面应用里可用。要在网页里协作管理，请改用 `npm run hosted`。"
   },
   "sidebar": {
     "knowledge": "知识库",
@@ -67,6 +70,9 @@
     "requiredHint": "填写项目名称、选择输出语言和父目录后即可创建项目。",
     "requiredMarker": "*",
     "browse": "选择父目录",
+    "browserModeNotice": "这个弹窗会在本地文件系统里创建项目，只能在 Tauri 桌面应用里使用。要在网页里协作管理，请改用 `npm run hosted`。",
+    "browserBrowseUnsupported": "选择父目录只在 Tauri 桌面应用里可用。要在网页里协作管理，请改用 `npm run hosted`。",
+    "browserCreateUnsupported": "在本地文件系统里创建项目只在 Tauri 桌面应用里可用。要在网页里协作管理，请改用 `npm run hosted`。",
     "aiOutputLanguage": "AI 输出语言",
     "aiOutputLanguageHint": "所有 AI 生成的内容（Wiki 页面、聊天回复、Research 结果）都将使用此语言。您可以在设置 → 输出 中稍后更改。",
     "pickLanguage": "选择语言..."

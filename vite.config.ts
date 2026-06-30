@@ -11,11 +11,21 @@ const host = process.env.TAURI_DEV_HOST
 const pkgJson = JSON.parse(readFileSync(path.resolve(__dirname, "package.json"), "utf-8"))
 
 // https://vitejs.dev/config/
-export default defineConfig(async () => ({
+export default defineConfig(async ({ mode }) => ({
   plugins: [react(), tailwindcss()],
 
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src") },
+    alias: [
+      ...(mode === "obsidian-web"
+        ? [
+            {
+              find: /^\/src\/main\.tsx$/,
+              replacement: path.resolve(__dirname, "./src/obsidian-web-main.tsx"),
+            },
+          ]
+        : []),
+      { find: "@", replacement: path.resolve(__dirname, "./src") },
+    ],
   },
 
   define: {
@@ -39,8 +49,10 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 3. tell vite to ignore runtime data directories that change during
+      // hosted collaboration flows, otherwise each persisted chat/message/job
+      // update triggers a dev-server full reload.
+      ignored: ["**/src-tauri/**", "**/server-data/**"],
     },
   },
 

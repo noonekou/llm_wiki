@@ -14,6 +14,7 @@ import { TemplatePicker } from "@/components/project/template-picker"
 import type { WikiProject } from "@/types/wiki"
 import { normalizePath } from "@/lib/path-utils"
 import { OUTPUT_LANGUAGE_OPTIONS } from "@/lib/output-language-options"
+import { isTauriRuntime } from "@/lib/runtime"
 import { useWikiStore, type OutputLanguage } from "@/stores/wiki-store"
 import { saveOutputLanguage } from "@/lib/project-store"
 
@@ -48,6 +49,7 @@ export function getCreateProjectFormStatus(
 
 export function CreateProjectDialog({ open: isOpen, onOpenChange, onCreated }: CreateProjectDialogProps) {
   const { t } = useTranslation()
+  const tauriAvailable = isTauriRuntime()
   const [name, setName] = useState("")
   const [path, setPath] = useState("")
   const [selectedTemplate, setSelectedTemplate] = useState("general")
@@ -85,6 +87,12 @@ export function CreateProjectDialog({ open: isOpen, onOpenChange, onCreated }: C
   }
 
   async function handleBrowse() {
+    if (!tauriAvailable) {
+      markEdited()
+      setError(t("project.browserBrowseUnsupported"))
+      return
+    }
+
     const selected = await open({
       directory: true,
       multiple: false,
@@ -97,6 +105,12 @@ export function CreateProjectDialog({ open: isOpen, onOpenChange, onCreated }: C
   }
 
   async function handleCreate() {
+    if (!tauriAvailable) {
+      setError(t("project.browserCreateUnsupported"))
+      setHasInteracted(true)
+      return
+    }
+
     // Keep these guards even though the button is disabled in normal UI use:
     // keyboard/event edge cases and future callers should still fail clearly.
     if (!name.trim() || !path.trim()) {
@@ -146,6 +160,11 @@ export function CreateProjectDialog({ open: isOpen, onOpenChange, onCreated }: C
           <DialogTitle className="px-6 pt-6">{t("project.createTitle")}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-4 overflow-y-auto min-h-0 px-6 py-4">
+          {!tauriAvailable ? (
+            <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-sm text-amber-800 dark:text-amber-200">
+              {t("project.browserModeNotice")}
+            </div>
+          ) : null}
           <div className="flex flex-col gap-2">
             <Label htmlFor="name">
               {t("project.name")} <span className="text-destructive">{t("project.requiredMarker")}</span>

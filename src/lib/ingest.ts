@@ -53,6 +53,9 @@ const INGEST_GENERATION_TOKENS_512K = 32_768
 const REVIEW_STAGE_MIN_SIGNAL_CHARS = 10_000
 const REVIEW_STAGE_MIN_FILE_BLOCKS = 4
 const AGGREGATE_WIKI_PATHS = ["wiki/index.md", "wiki/overview.md", "wiki/log.md"] as const
+const OVERVIEW_RELATED_MARKER_START = "<!-- llm-wiki:overview-related-pages:start -->"
+const OVERVIEW_RELATED_MARKER_END = "<!-- llm-wiki:overview-related-pages:end -->"
+const MAX_OVERVIEW_RELATED_PAGES = 8
 
 function appendSavedImageRefsForCaption(content: string, images: SavedImage[]): string {
   if (images.length === 0) return content
@@ -195,6 +198,12 @@ interface LongSourceCheckpoint {
   globalDigest: string
   analyses: string[]
   updatedAt: number
+}
+
+interface OverviewRelatedPage {
+  title: string
+  relativePath: string
+  excerpt: string
 }
 
 /**
@@ -1147,6 +1156,11 @@ async function autoIngestImpl(
     }
   }
 
+  if (await syncOverviewRelatedPages(pp)) {
+    const overviewPath = "wiki/overview.md"
+    if (!writtenPaths.includes(overviewPath)) writtenPaths.push(overviewPath)
+  }
+
   const detail = writtenPaths.length > 0
     ? `${writtenPaths.length} files written${reviewItems.length > 0 ? `, ${reviewItems.length} review item(s)` : ""}`
     : "No files generated"
@@ -1841,6 +1855,7 @@ export function buildGenerationPrompt(
     "4. An updated wiki/index.md — add new entries to existing categories, preserve all existing entries",
     "5. A log entry for wiki/log.md (just the new entry to append, format: ## [YYYY-MM-DD] ingest | Title)",
     "6. An updated wiki/overview.md — a high-level summary of what the entire wiki covers, updated to reflect the newly ingested source. This should be a comprehensive 2-5 paragraph overview of ALL topics in the wiki, not just the new source.",
+    "   End the overview with a `## Related Pages` section that links representative wiki pages using markdown links like `[Title](sources/page.md)` or `[Title](entities/page.md)`.",
     "",
     "## Frontmatter Rules (CRITICAL — parser is strict)",
     "",
@@ -2054,6 +2069,7 @@ function buildAggregateRepairPrompt(
     `- Use today's date ${today} for log entries and frontmatter dates.`,
     "- For wiki/index.md: output the complete updated index, preserving existing entries and adding the new source-derived entries.",
     "- For wiki/overview.md: output the complete updated overview, reflecting the full wiki plus this new source.",
+    "- For wiki/overview.md: end with a `## Related Pages` section linking representative wiki pages with markdown links like `[Title](sources/page.md)`.",
     "- For wiki/log.md: output only the new log entry to append, format `## [YYYY-MM-DD] ingest | Title`.",
     "- Output only FILE blocks. Nothing else.",
     "",
@@ -3046,5 +3062,152 @@ export async function executeIngestWrites(
     }
   }
 
+  if (await syncOverviewRelatedPages(pp)) {
+    const overviewPath = `${pp}/wiki/overview.md`
+    if (!writtenPaths.includes(overviewPath)) {
+      writtenPaths.push(overviewPath)
+    }
+  }
+
   return writtenPaths
+}
+
+async function syncOverviewRelatedPages(projectPath: string): Promise<boolean> {
+  const overviewPath = `${projectPath}/wiki/overview.md`
+  if (!(await fileExists(overviewPath))) return false
+
+  const [content, entries] = await Promise.all([
+    readFile(overviewPath),
+    collectOverviewRelatedPages(projectPath),
+  ])
+  const next = appendOverviewRelatedPages(content, entries)
+  if (next === content) return false
+  await writeFile(overviewPath, next)
+  return true
+}
+
+async function collectOverviewRelatedPages(projectPath: string): Promise<OverviewRelatedPage[]> {
+  const wikiRoot = normalizePath(`${projectPath}/wiki`)
+  const tree = await listDirectory(wikiRoot)
+  const files = flattenAbsoluteFileTree(tree)
+    .map((path) => normalizePath(path))
+    .filter((path) => path.toLowerCase().endsWith(".md"))
+    .filter((path) => !isAggregateWikiPath(path, wikiRoot))
+
+  const pages: OverviewRelatedPage[] = []
+  for (const fullPath of files) {
+    try {
+      const content = await readFile(fullPath)
+      const relativePath = fullPath.slice(wikiRoot.length + 1)
+      pages.push({
+        title: overviewPageTitle(relativePath, content),
+        relativePath,
+        excerpt: overviewPageExcerpt(content),
+      })
+    } catch (err) {
+      console.warn(`[ingest] failed to read overview related page ${fullPath}:`, err)
+    }
+  }
+
+  return pages
+    .sort((left, right) => left.relativePath.localeCompare(right.relativePath))
+    .slice(0, MAX_OVERVIEW_RELATED_PAGES)
+}
+
+function flattenAbsoluteFileTree(nodes: FileNode[]): string[] {
+  const out: string[] = []
+  const visit = (items: FileNode[]) => {
+    for (const item of items) {
+      if (item.is_dir) {
+        if (item.children?.length) visit(item.children)
+        continue
+      }
+      out.push(item.path)
+    }
+  }
+  visit(nodes)
+  return out
+}
+
+function isAggregateWikiPath(fullPath: string, wikiRoot: string): boolean {
+  const relativePath = fullPath.startsWith(`${wikiRoot}/`)
+    ? fullPath.slice(wikiRoot.length + 1)
+    : fullPath
+  return (
+    relativePath === "index.md" ||
+    relativePath === "overview.md" ||
+    relativePath === "log.md" ||
+    relativePath.startsWith("media/")
+  )
+}
+
+function overviewPageTitle(relativePath: string, content: string): string {
+  const parsed = parseFrontmatter(content)
+  const title = parsed.frontmatter?.title
+  if (typeof title === "string" && title.trim()) return title.trim()
+  const heading = parsed.body.split(/\r?\n/).find((line) => line.trim().startsWith("# "))
+  if (heading) return heading.trim().replace(/^#\s+/, "")
+  return getFileName(relativePath).replace(/\.md$/i, "")
+}
+
+function overviewPageExcerpt(content: string): string {
+  const { body } = parseFrontmatter(content)
+  const compact = body.split(/\s+/).join(" ").trim()
+  if (!compact) return ""
+  return compact.length <= 140 ? compact : `${compact.slice(0, 140).trimEnd()}...`
+}
+
+function appendOverviewRelatedPages(content: string, entries: OverviewRelatedPage[]): string {
+  const section = renderOverviewRelatedPages(entries)
+  const markerRegex = new RegExp(
+    `\\n*${escapeRegExp(OVERVIEW_RELATED_MARKER_START)}[\\s\\S]*?${escapeRegExp(OVERVIEW_RELATED_MARKER_END)}\\n*`,
+    "g",
+  )
+  const base = stripExistingOverviewRelatedPages(content.replace(markerRegex, "")).trimEnd()
+  if (!section) return `${base}\n`
+  return `${base}\n\n${OVERVIEW_RELATED_MARKER_START}\n${section}\n${OVERVIEW_RELATED_MARKER_END}\n`
+}
+
+function renderOverviewRelatedPages(entries: OverviewRelatedPage[]): string {
+  if (entries.length === 0) return ""
+  return [
+    "## Related Pages",
+    "",
+    ...entries.map((entry) =>
+      entry.excerpt
+        ? `- [${entry.title}](${entry.relativePath}) — ${entry.excerpt}`
+        : `- [${entry.title}](${entry.relativePath})`,
+    ),
+  ].join("\n")
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+}
+
+function stripExistingOverviewRelatedPages(content: string): string {
+  const lines = content.split(/\r?\n/)
+  const out: string[] = []
+  let index = 0
+
+  while (index < lines.length) {
+    if (lines[index].trim() === "## Related Pages") {
+      index += 1
+      while (index < lines.length) {
+        const trimmed = lines[index].trim()
+        if (lines[index].startsWith("## ") && trimmed !== "## Related Pages") {
+          break
+        }
+        index += 1
+      }
+      while (out.length > 0 && out[out.length - 1].trim() === "") {
+        out.pop()
+      }
+      continue
+    }
+    out.push(lines[index])
+    index += 1
+  }
+
+  return out.join("\n")
 }
