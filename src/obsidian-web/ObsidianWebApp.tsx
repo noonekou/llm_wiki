@@ -3,7 +3,9 @@ import type { FormEvent, ReactNode, RefObject } from "react"
 import {
   ArrowUpRight,
   Calendar,
-  FilePlus2,
+  Check,
+  ChevronsUpDown,
+  Clock,
   FolderOpen,
   FolderSync,
   LoaderCircle,
@@ -517,6 +519,10 @@ export default function HostedApp() {
       return
     }
 
+    if (pageLoading) {
+      return
+    }
+
     let cancelled = false
     setProjectLoading(true)
 
@@ -537,7 +543,7 @@ export default function HostedApp() {
     return () => {
       cancelled = true
     }
-  }, [loadProject, selectedProjectId])
+  }, [loadProject, pageLoading, selectedProjectId])
 
   useEffect(() => {
     if (!selectedProjectId || pendingJobs.length === 0) {
@@ -1045,20 +1051,6 @@ export default function HostedApp() {
         />
       ) : (
         <div className="flex h-full min-h-0 w-full">
-          <div className="hidden md:flex">
-            <ProjectRail
-              theme={theme}
-              health={health}
-              currentUser={currentUser}
-              projects={projects}
-              selectedProjectId={selectedProjectId}
-              projectLoading={projectLoading}
-              onSelectProject={openProject}
-              onCreateProject={() => setCreateDialogOpen(true)}
-              onToggleTheme={toggleTheme}
-            />
-          </div>
-
           <div className="flex min-w-0 flex-1 flex-col">
             <MobileTopBar
               className="md:hidden"
@@ -1076,11 +1068,15 @@ export default function HostedApp() {
                 <Sidebar className="border-r-0 bg-transparent text-sidebar-foreground">
                   <ExplorerSidebar
                     project={selectedProject}
+                    projects={projects}
+                    selectedProjectId={selectedProjectId}
+                    currentUser={currentUser}
+                    health={health}
+                    theme={theme}
                     projectLoading={projectLoading}
                     deletingProjectId={deletingProjectId}
                     pendingJobs={pendingJobs}
                     pendingJobProgress={pendingJobProgress}
-                    jobs={jobs}
                     totalFileCount={totalFileCount}
                     wikiFileCount={wikiFileCount}
                     sourceFileCount={sourceFileCount}
@@ -1092,15 +1088,16 @@ export default function HostedApp() {
                     workspaceAction={workspaceAction}
                     onChangeFilter={setFileFilter}
                     onSelectFile={handleSelectFile}
-                    onCreateNote={() => void handleCreateNote()}
                     onDeleteProject={(projectId, projectName) =>
                       void handleDeleteProject(projectId, projectName)
                     }
-                    onRefresh={() => void handleRefreshWorkspace()}
                     onImportFiles={() => openPicker(fileInputRef)}
                     onImportDirectory={() => void handleImportDirectory()}
                     onRescan={() => void handleWorkspaceJob("rescan")}
                     onReindex={() => void handleWorkspaceJob("reindex")}
+                    onSelectProject={openProject}
+                    onCreateProject={() => setCreateDialogOpen(true)}
+                    onToggleTheme={toggleTheme}
                   />
                 </Sidebar>
                 <SidebarInset className="min-w-0">
@@ -1113,6 +1110,7 @@ export default function HostedApp() {
                     projectLoading={projectLoading}
                     projectIsEmpty={projectIsEmpty}
                     fileTree={fileTree}
+                    jobs={jobs}
                     pendingJobs={pendingJobs}
                     pendingJobProgress={pendingJobProgress}
                     sourceFileCount={sourceFileCount}
@@ -1144,11 +1142,15 @@ export default function HostedApp() {
               ) : mobilePanel === "files" ? (
                 <ExplorerSidebar
                   project={selectedProject}
+                  projects={projects}
+                  selectedProjectId={selectedProjectId}
+                  currentUser={currentUser}
+                  health={health}
+                  theme={theme}
                   projectLoading={projectLoading}
                   deletingProjectId={deletingProjectId}
                   pendingJobs={pendingJobs}
                   pendingJobProgress={pendingJobProgress}
-                  jobs={jobs}
                   totalFileCount={totalFileCount}
                   wikiFileCount={wikiFileCount}
                   sourceFileCount={sourceFileCount}
@@ -1160,15 +1162,16 @@ export default function HostedApp() {
                   workspaceAction={workspaceAction}
                   onChangeFilter={setFileFilter}
                   onSelectFile={handleSelectFile}
-                  onCreateNote={() => void handleCreateNote()}
                   onDeleteProject={(projectId, projectName) =>
                     void handleDeleteProject(projectId, projectName)
                   }
-                  onRefresh={() => void handleRefreshWorkspace()}
                   onImportFiles={() => openPicker(fileInputRef)}
                   onImportDirectory={() => void handleImportDirectory()}
                   onRescan={() => void handleWorkspaceJob("rescan")}
                   onReindex={() => void handleWorkspaceJob("reindex")}
+                  onSelectProject={openProject}
+                  onCreateProject={() => setCreateDialogOpen(true)}
+                  onToggleTheme={toggleTheme}
                 />
               ) : (
                 <PreviewPane
@@ -1180,6 +1183,7 @@ export default function HostedApp() {
                   projectLoading={projectLoading}
                   projectIsEmpty={projectIsEmpty}
                   fileTree={fileTree}
+                  jobs={jobs}
                   pendingJobs={pendingJobs}
                   pendingJobProgress={pendingJobProgress}
                   sourceFileCount={sourceFileCount}
@@ -1574,11 +1578,15 @@ function MobileProjectsPanel({
 
 function ExplorerSidebar({
   project,
+  projects,
+  selectedProjectId,
+  currentUser,
+  health,
+  theme,
   projectLoading,
   deletingProjectId,
   pendingJobs,
   pendingJobProgress,
-  jobs,
   totalFileCount,
   wikiFileCount,
   sourceFileCount,
@@ -1590,20 +1598,25 @@ function ExplorerSidebar({
   workspaceAction,
   onChangeFilter,
   onSelectFile,
-  onCreateNote,
   onDeleteProject,
-  onRefresh,
   onImportFiles,
   onImportDirectory,
   onRescan,
   onReindex,
+  onSelectProject,
+  onCreateProject,
+  onToggleTheme,
 }: {
   project: ProjectSummary | null
+  projects: ProjectSummary[]
+  selectedProjectId: string | null
+  currentUser: UserSummary | null
+  health: HealthResponse | null
+  theme: HostedTheme
   projectLoading: boolean
   deletingProjectId: string | null
   pendingJobs: JobSummary[]
   pendingJobProgress: HostedJobProgress[]
-  jobs: JobSummary[]
   totalFileCount: number
   wikiFileCount: number
   sourceFileCount: number
@@ -1615,48 +1628,99 @@ function ExplorerSidebar({
   workspaceAction: WorkspaceAction
   onChangeFilter: (value: string) => void
   onSelectFile: (path: string) => void
-  onCreateNote: () => void
   onDeleteProject: (projectId: string, projectName: string) => void
-  onRefresh: () => void
   onImportFiles: () => void
   onImportDirectory: () => void
   onRescan: () => void
   onReindex: () => void
+  onSelectProject: (projectId: string) => void
+  onCreateProject: () => void
+  onToggleTheme: () => void
 }) {
-  const recentJobs = jobs.slice(0, 6)
+  const [switcherOpen, setSwitcherOpen] = useState(false)
+  const indicatorTone = projectLoading ? "bg-amber-400" : health?.ok ? "bg-emerald-400" : "bg-red-500"
 
   return (
     <div className="flex h-full min-w-0 flex-col border-r border-border/70 bg-card/60 backdrop-blur-sm">
-      <div className="border-b border-border/70 px-4 py-4">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <div className="truncate text-lg font-semibold">{project?.name ?? "No project"}</div>
-            <div className="mt-1 truncate text-xs text-muted-foreground">
-              {project?.workspacePath ?? "选择工程后加载工作区"}
+
+      {/* Project switcher at top */}
+      <div className="relative border-b border-border/70 px-3 py-3">
+        <button
+          type="button"
+          onClick={() => setSwitcherOpen((v) => !v)}
+          className="flex w-full items-center gap-2.5 rounded-xl border border-border/70 bg-background/70 px-3 py-2.5 text-left transition-colors hover:bg-background/90"
+        >
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-foreground/10 text-sm font-bold">
+            {project?.name.slice(0, 1).toUpperCase() ?? "?"}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-semibold">{project?.name ?? "选择工程"}</div>
+            <div className="truncate text-[11px] text-muted-foreground">
+              {projects.length} 个工程
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            {project ? (
-              <Button
-                type="button"
-                variant="destructive"
-                size="icon-sm"
-                disabled={deletingProjectId === project.id}
-                onClick={() => onDeleteProject(project.id, project.name)}
-                title="删除当前工程"
-              >
-                {deletingProjectId === project.id ? (
-                  <LoaderCircle className="size-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="size-3.5" />
-                )}
-              </Button>
-            ) : null}
-            {projectLoading ? <LoaderCircle className="mt-0.5 size-4 animate-spin text-muted-foreground" /> : null}
-          </div>
-        </div>
+          <ChevronsUpDown className="size-4 shrink-0 text-muted-foreground" />
+        </button>
 
-        <div className="mt-4 grid grid-cols-3 gap-2 text-center text-xs">
+        {switcherOpen ? (
+          <div className="absolute left-3 right-3 top-full z-50 mt-1 overflow-hidden rounded-xl border border-border/70 bg-popover shadow-lg">
+            <div className="max-h-60 overflow-y-auto py-1">
+              {projects.map((p) => (
+                <div key={p.id} className="group relative">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectProject(p.id)
+                      setSwitcherOpen(false)
+                    }}
+                    className="flex w-full items-center gap-2.5 px-3 py-2 pr-8 text-left text-sm hover:bg-muted/60"
+                  >
+                    <div className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-foreground/10 text-xs font-bold">
+                      {p.name.slice(0, 1).toUpperCase()}
+                    </div>
+                    <span className="min-w-0 flex-1 truncate">{p.name}</span>
+                    {p.id === selectedProjectId ? <Check className="size-3.5 text-primary" /> : null}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={deletingProjectId === p.id}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onDeleteProject(p.id, p.name)
+                      setSwitcherOpen(false)
+                    }}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 text-muted-foreground opacity-0 transition-opacity hover:text-destructive group-hover:opacity-100"
+                    title="删除工程"
+                  >
+                    {deletingProjectId === p.id ? (
+                      <LoaderCircle className="size-3 animate-spin" />
+                    ) : (
+                      <Trash2 className="size-3" />
+                    )}
+                  </button>
+                </div>
+              ))}
+            </div>
+            <div className="border-t border-border/50 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onCreateProject()
+                  setSwitcherOpen(false)
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-sm text-muted-foreground hover:bg-muted/60"
+              >
+                <Plus className="size-4" />
+                新建工程
+              </button>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
+      {/* Stats + actions + search */}
+      <div className="border-b border-border/70 px-4 py-4">
+        <div className="grid grid-cols-3 gap-2 text-center text-xs">
           <StatPill label="总文件" value={totalFileCount} />
           <StatPill label="Wiki" value={wikiFileCount} />
           <StatPill label="Sources" value={sourceFileCount} />
@@ -1668,12 +1732,6 @@ function ExplorerSidebar({
           </ActionButton>
           <ActionButton onClick={onImportDirectory} busy={uploading} icon={<FolderOpen className="size-3.5" />}>
             导入目录
-          </ActionButton>
-          <ActionButton onClick={onCreateNote} icon={<FilePlus2 className="size-3.5" />}>
-            新建页面
-          </ActionButton>
-          <ActionButton onClick={onRefresh} icon={<RefreshCcw className="size-3.5" />}>
-            刷新
           </ActionButton>
           <ActionButton
             onClick={onRescan}
@@ -1713,6 +1771,7 @@ function ExplorerSidebar({
         ) : null}
       </div>
 
+      {/* File tree */}
       <div className="min-h-0 flex-1">
         <FileTreeView
           nodes={previewTree}
@@ -1721,49 +1780,38 @@ function ExplorerSidebar({
           filterQuery={deferredFileFilter}
           initialExpandedDepth={2}
           emptyState="目录为空。先导入文件或目录。"
-          footer={
-            <div className="p-3">
-              <div className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                Recent Jobs
-              </div>
-              <div className="space-y-2">
-                {recentJobs.length === 0 ? (
-                  <div className="text-xs text-muted-foreground">暂无任务记录。</div>
-                ) : (
-                  recentJobs.map((job) => (
-                    <div
-                      key={job.id}
-                      className="rounded-xl border border-border/70 bg-background/70 px-3 py-2"
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-sm font-medium capitalize">{job.jobType}</span>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-[11px] uppercase",
-                            job.status === "succeeded"
-                              ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-                              : job.status === "failed"
-                                ? "bg-red-500/12 text-red-700 dark:text-red-300"
-                                : "bg-amber-500/12 text-amber-700 dark:text-amber-300",
-                          )}
-                        >
-                          {job.status}
-                        </span>
-                      </div>
-                      <div className="mt-1 text-[11px] text-muted-foreground">
-                        {formatTimestamp(job.createdAt)}
-                      </div>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          }
         />
+      </div>
+
+      {/* User info at bottom */}
+      <div className="border-t border-border/70 px-3 py-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-8 shrink-0 items-center justify-center rounded-full bg-foreground/10 text-sm font-semibold">
+            {(currentUser?.name ?? "D").slice(0, 1).toUpperCase()}
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="truncate text-sm font-medium">{currentUser?.name ?? "Demo User"}</div>
+            <div className="flex items-center gap-1.5">
+              <div className={cn("size-1.5 rounded-full", indicatorTone)} />
+              <span className="truncate text-[11px] text-muted-foreground">
+                {currentUser?.email ?? "demo@llm-wiki.local"}
+              </span>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onToggleTheme}
+            title={`切换主题（当前：${theme}）`}
+            className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            {theme === "dark" ? <Moon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <RefreshCcw className="size-4" />}
+          </button>
+        </div>
       </div>
     </div>
   )
 }
+
 
 function StatPill({ label, value }: { label: string; value: number }) {
   return (
@@ -1997,6 +2045,7 @@ function PreviewPane({
   projectLoading,
   projectIsEmpty,
   fileTree,
+  jobs,
   pendingJobs,
   pendingJobProgress,
   sourceFileCount,
@@ -2016,6 +2065,7 @@ function PreviewPane({
   projectLoading: boolean
   projectIsEmpty: boolean
   fileTree: FileNode[]
+  jobs: JobSummary[]
   pendingJobs: JobSummary[]
   pendingJobProgress: HostedJobProgress[]
   sourceFileCount: number
@@ -2027,6 +2077,8 @@ function PreviewPane({
   onImportDirectory: () => void
   onRefresh: () => void
 }) {
+  const [jobsOpen, setJobsOpen] = useState(false)
+  const recentJobs = jobs.slice(0, 8)
   const statusLabel =
     pendingJobs.length > 0 ? `处理中 ${pendingJobs.length} 项` : sourceFileCount > 0 ? "已接入源文件" : "等待导入"
   const parsedMarkdown = useMemo(
@@ -2040,7 +2092,7 @@ function PreviewPane({
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div className="border-b border-border/70 bg-background/82 px-4 py-3 backdrop-blur-sm">
+      <div className="relative border-b border-border/70 bg-background/82 px-4 py-3 backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <Breadcrumb>
@@ -2082,6 +2134,65 @@ function PreviewPane({
             </Button>
             <div className="rounded-full border border-border/70 bg-card/70 px-3 py-1 text-xs text-muted-foreground">
               {statusLabel}
+            </div>
+            <div className="relative">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setJobsOpen((v) => !v)}
+                className={cn(pendingJobs.length > 0 && "border-amber-500/50 text-amber-700 dark:text-amber-300")}
+              >
+                <Clock className="size-3.5" />
+                任务
+                {pendingJobs.length > 0 ? (
+                  <span className="ml-1 rounded-full bg-amber-500 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                    {pendingJobs.length}
+                  </span>
+                ) : null}
+              </Button>
+
+              {jobsOpen ? (
+                <div className="absolute right-0 top-full z-50 mt-1 w-72 overflow-hidden rounded-xl border border-border/70 bg-popover shadow-lg">
+                  <div className="border-b border-border/50 px-3 py-2">
+                    <span className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Recent Jobs
+                    </span>
+                  </div>
+                  <div className="max-h-72 overflow-y-auto">
+                    {recentJobs.length === 0 ? (
+                      <div className="px-3 py-4 text-center text-xs text-muted-foreground">暂无任务记录。</div>
+                    ) : (
+                      <div className="p-2 space-y-1.5">
+                        {recentJobs.map((job) => (
+                          <div
+                            key={job.id}
+                            className="rounded-lg border border-border/60 bg-background/70 px-3 py-2"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-sm font-medium capitalize">{job.jobType}</span>
+                              <span
+                                className={cn(
+                                  "rounded-full px-2 py-0.5 text-[11px] font-medium uppercase",
+                                  job.status === "succeeded"
+                                    ? "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                                    : job.status === "failed"
+                                      ? "bg-red-500/12 text-red-700 dark:text-red-300"
+                                      : "bg-amber-500/12 text-amber-700 dark:text-amber-300",
+                                )}
+                              >
+                                {job.status}
+                              </span>
+                            </div>
+                            <div className="mt-1 text-[11px] text-muted-foreground">
+                              {formatTimestamp(job.createdAt)}
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              ) : null}
             </div>
           </div>
         </div>
