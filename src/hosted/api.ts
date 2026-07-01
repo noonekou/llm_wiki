@@ -38,6 +38,13 @@ function trimTrailingSlash(value: string): string {
 }
 
 function resolveApiBaseUrl(): string {
+  if (typeof window !== "undefined") {
+    const { hostname, protocol } = window.location
+    if (hostname === "localhost" || hostname === "127.0.0.1") {
+      return `${protocol}//${hostname}:8787`
+    }
+  }
+
   const explicit = import.meta.env.VITE_LLM_WIKI_SERVER_URL?.trim()
   if (explicit) {
     return trimTrailingSlash(explicit)
@@ -47,11 +54,7 @@ function resolveApiBaseUrl(): string {
     return "http://127.0.0.1:8787"
   }
 
-  const { hostname, protocol, origin } = window.location
-  if (hostname === "localhost" || hostname === "127.0.0.1") {
-    return `${protocol}//${hostname}:8787`
-  }
-  return trimTrailingSlash(origin)
+  return trimTrailingSlash(window.location.origin)
 }
 
 function buildQuery(params: Record<string, string | number | boolean | null | undefined>): string {
