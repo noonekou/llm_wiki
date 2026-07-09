@@ -15,6 +15,7 @@ pub struct HealthResponse {
     pub database_enabled: bool,
     pub metadata_backend: String,
     pub llm_enabled: bool,
+    pub web_search_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -405,6 +406,7 @@ pub struct ChatRequest {
     pub message: String,
     pub conversation_id: Option<Uuid>,
     pub title: Option<String>,
+    pub use_web_search: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize)]

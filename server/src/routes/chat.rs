@@ -15,6 +15,7 @@ use crate::{
         CreateMessageRequest, MessageResponse, MessagesResponse,
     },
     routes::search::search_workspace,
+    web_search,
 };
 
 const MAX_CHAT_REFERENCES: usize = 3;
@@ -131,6 +132,42 @@ pub async fn chat(
             (references, search.token_hits, search.results)
         };
 
+        // Web search (optional, only when requested and configured)
+        let web_results = if payload.use_web_search.unwrap_or(false) {
+            match &state.config.web_search {
+                Some(ws_config) => {
+                    let _ = state
+                        .append_job_event(job.summary.id, "progress", "Running web search")
+                        .await?;
+                    match web_search::search(ws_config, &prompt, 5).await {
+                        Ok(results) => results,
+                        Err(err) => {
+                            let _ = state
+                                .append_job_event(
+                                    job.summary.id,
+                                    "warn",
+                                    format!("Web search failed: {err}"),
+                                )
+                                .await?;
+                            Vec::new()
+                        }
+                    }
+                }
+                None => {
+                    let _ = state
+                        .append_job_event(
+                            job.summary.id,
+                            "warn",
+                            "Web search requested but not configured on server",
+                        )
+                        .await?;
+                    Vec::new()
+                }
+            }
+        } else {
+            Vec::new()
+        };
+
         if references.is_empty() && !is_greeting(&prompt) {
             let _ = state
                 .append_job_event(
@@ -150,10 +187,10 @@ pub async fn chat(
         }
 
         let assistant_text = if is_greeting(&prompt)
-            || references.is_empty()
+            || (references.is_empty() && web_results.is_empty())
             || state.config.hosted_llm.is_none()
         {
-            if state.config.hosted_llm.is_none() && !references.is_empty() && !is_greeting(&prompt)
+            if state.config.hosted_llm.is_none() && (!references.is_empty() || !web_results.is_empty()) && !is_greeting(&prompt)
             {
                 let _ = state
                     .append_job_event(
@@ -190,6 +227,7 @@ pub async fn chat(
                 &prompt,
                 &references,
                 &search_results,
+                &web_results,
             );
             let _ = state
                 .append_job_event(job.summary.id, "progress", "Calling hosted LLM provider")
@@ -316,13 +354,15 @@ fn build_llm_system_prompt(
     prompt: &str,
     references: &[ChatReference],
     results: &[crate::models::SearchResult],
+    web_results: &[web_search::WebSearchResult],
 ) -> String {
     let mut lines = vec![
         format!("You are the hosted LLM Wiki assistant for project \"{project_name}\" ({project_slug})."),
-        "Answer using only the provided project context when making factual claims.".to_string(),
-        "If the project context is insufficient, say so clearly instead of guessing.".to_string(),
+        "Answer using the provided project context and web search results when available.".to_string(),
+        "If the context is insufficient, say so clearly instead of guessing.".to_string(),
         "Prefer the user's language when replying.".to_string(),
         "Cite supporting project file paths inline in parentheses, for example (wiki/transformer.md).".to_string(),
+        "Cite web sources with their URL inline, for example (https://example.com).".to_string(),
         format!("Current user request: {prompt}"),
         String::new(),
         "Project context:".to_string(),
@@ -340,7 +380,20 @@ fn build_llm_system_prompt(
         lines.push(String::new());
     }
 
-    lines.push("Do not claim to have searched outside the provided project files.".to_string());
+    if !web_results.is_empty() {
+        lines.push("Web search results:".to_string());
+        for (i, result) in web_results.iter().enumerate() {
+            lines.push(format!("### [W{}] {} ({})", i + 1, result.title, result.url));
+            let snippet = if result.snippet.chars().count() > 500 {
+                result.snippet.chars().take(500).collect::<String>() + "..."
+            } else {
+                result.snippet.clone()
+            };
+            lines.push(snippet);
+            lines.push(String::new());
+        }
+    }
+
     lines.join("\n")
 }
 
@@ -454,6 +507,7 @@ mod tests {
             metadata_path: workspace_root.join("hosted-metadata.json"),
             desktop_app_state_path: None,
             hosted_llm: None,
+            web_search: None,
             demo_user_id: Uuid::new_v4(),
             demo_user_email: "demo@llm-wiki.local".to_string(),
             demo_user_name: "Demo User".to_string(),

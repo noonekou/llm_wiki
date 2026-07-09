@@ -59,6 +59,12 @@ pub struct HostedLlmConfig {
 }
 
 #[derive(Debug, Clone)]
+pub enum WebSearchConfig {
+    Tavily { api_key: String },
+    SearXng { instance_url: String },
+}
+
+#[derive(Debug, Clone)]
 pub struct Config {
     pub host: IpAddr,
     pub port: u16,
@@ -67,6 +73,7 @@ pub struct Config {
     pub metadata_path: PathBuf,
     pub desktop_app_state_path: Option<PathBuf>,
     pub hosted_llm: Option<HostedLlmConfig>,
+    pub web_search: Option<WebSearchConfig>,
     pub demo_user_id: Uuid,
     pub demo_user_email: String,
     pub demo_user_name: String,
@@ -102,6 +109,7 @@ impl Config {
             Some(config) => Some(config?),
             None => hosted_llm_from_desktop_store(desktop_app_state_path.as_deref()).transpose()?,
         };
+        let web_search = web_search_from_env();
         let demo_user_id = env::var("LLM_WIKI_SERVER_DEMO_USER_ID")
             .ok()
             .as_deref()
@@ -121,10 +129,46 @@ impl Config {
             metadata_path,
             desktop_app_state_path,
             hosted_llm,
+            web_search,
             demo_user_id,
             demo_user_email,
             demo_user_name,
         })
+    }
+}
+
+fn web_search_from_env() -> Option<WebSearchConfig> {
+    let provider = env::var("LLM_WIKI_SERVER_WEB_SEARCH_PROVIDER")
+        .ok()
+        .map(|v| v.trim().to_lowercase())
+        .filter(|v| !v.is_empty())?;
+    match provider.as_str() {
+        "tavily" => {
+            let api_key = env::var("LLM_WIKI_SERVER_WEB_SEARCH_API_KEY")
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if api_key.is_empty() {
+                tracing::warn!("LLM_WIKI_SERVER_WEB_SEARCH_API_KEY is required for Tavily");
+                return None;
+            }
+            Some(WebSearchConfig::Tavily { api_key })
+        }
+        "searxng" => {
+            let instance_url = env::var("LLM_WIKI_SERVER_WEB_SEARCH_URL")
+                .unwrap_or_default()
+                .trim()
+                .to_string();
+            if instance_url.is_empty() {
+                tracing::warn!("LLM_WIKI_SERVER_WEB_SEARCH_URL is required for SearXNG");
+                return None;
+            }
+            Some(WebSearchConfig::SearXng { instance_url })
+        }
+        other => {
+            tracing::warn!("Unknown LLM_WIKI_SERVER_WEB_SEARCH_PROVIDER: {other}");
+            None
+        }
     }
 }
 

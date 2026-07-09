@@ -6,6 +6,7 @@ pub mod ingest;
 pub mod llm;
 pub mod models;
 pub mod routes;
+pub mod web_search;
 
 use std::net::SocketAddr;
 use std::sync::Arc;

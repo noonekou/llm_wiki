@@ -41,6 +41,7 @@ export default defineConfig(async ({ mode }) => ({
     port: 1420,
     strictPort: true,
     host: host || false,
+    allowedHosts: true,
     hmr: host
       ? {
           protocol: "ws",

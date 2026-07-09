@@ -12,5 +12,6 @@ pub async fn health(State(state): State<SharedState>) -> Json<HealthResponse> {
         database_enabled: state.db_pool.is_some(),
         metadata_backend: state.metadata_backend().to_string(),
         llm_enabled: state.config.hosted_llm.is_some(),
+        web_search_enabled: state.config.web_search.is_some(),
     })
 }

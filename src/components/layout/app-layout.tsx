@@ -12,6 +12,7 @@ import { useResearchStore } from "@/stores/research-store"
 import { ErrorBoundary } from "@/components/error-boundary"
 import { getAppLayoutVisibility } from "./app-layout-visibility"
 import { WorkspaceShell } from "./workspace-shell"
+import { FloatingChat } from "@/components/chat/floating-chat"
 
 interface AppLayoutProps {
   onSwitchProject: () => void
@@ -43,29 +44,32 @@ export function AppLayout({ onSwitchProject }: AppLayoutProps) {
   const { showLeftPanel, hasRightPanel } = getAppLayoutVisibility(activeView, researchPanelOpen)
 
   return (
-    <WorkspaceShell
-      topBanner={<UpdateBanner />}
-      navigation={<IconSidebar onSwitchProject={onSwitchProject} />}
-      showLeftPanel={showLeftPanel}
-      showRightPanel={hasRightPanel}
-      leftPanel={
-        <div className="flex h-full flex-col overflow-hidden">
-          <div className="flex-1 overflow-hidden">
-            <SidebarPanel />
+    <>
+      <WorkspaceShell
+        topBanner={<UpdateBanner />}
+        navigation={<IconSidebar onSwitchProject={onSwitchProject} />}
+        showLeftPanel={showLeftPanel}
+        showRightPanel={hasRightPanel}
+        leftPanel={
+          <div className="flex h-full flex-col overflow-hidden">
+            <div className="flex-1 overflow-hidden">
+              <SidebarPanel />
+            </div>
+            <ActivityPanel />
           </div>
-          <ActivityPanel />
-        </div>
-      }
-      centerPanel={
-        <ErrorBoundary>
-          <ContentArea />
-        </ErrorBoundary>
-      }
-      rightPanel={
-        <ErrorBoundary>
-          <ResearchPanel />
-        </ErrorBoundary>
-      }
-    />
+        }
+        centerPanel={
+          <ErrorBoundary>
+            <ContentArea />
+          </ErrorBoundary>
+        }
+        rightPanel={
+          <ErrorBoundary>
+            <ResearchPanel />
+          </ErrorBoundary>
+        }
+      />
+      {activeView !== "chat" && <FloatingChat />}
+    </>
   )
 }

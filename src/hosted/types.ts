@@ -7,6 +7,7 @@ export interface HealthResponse {
   databaseEnabled: boolean
   metadataBackend: string
   llmEnabled: boolean
+  webSearchEnabled: boolean
 }
 
 export interface UserSummary {

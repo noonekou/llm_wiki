@@ -276,10 +276,11 @@ export const hostedApi = {
     message: string,
     conversationId?: string,
     title?: string,
+    useWebSearch?: boolean,
   ): Promise<ChatResponse> {
     return requestJson<ChatResponse>(`/api/v1/projects/${projectId}/chat`, {
       method: "POST",
-      bodyJson: { message, conversationId, title },
+      bodyJson: { message, conversationId, title, useWebSearch },
     })
   },
   listJobs(projectId: string): Promise<JobsResponse> {

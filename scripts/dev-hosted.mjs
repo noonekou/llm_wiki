@@ -120,18 +120,28 @@ function resolvePublicHost() {
 
 function detectLanIpv4() {
   const interfaces = os.networkInterfaces()
+  const candidates = []
   for (const addresses of Object.values(interfaces)) {
     for (const address of addresses ?? []) {
       if (address.family !== "IPv4" || address.internal) {
         continue
       }
-      if (address.address.startsWith("169.254.")) {
+      const ip = address.address
+      if (ip.startsWith("169.254.")) {
         continue
       }
-      return address.address
+      candidates.push(ip)
     }
   }
-  return ""
+  // Prefer common LAN ranges (192.168.x.x, 10.x.x.x, 172.16-31.x.x) over VPN/benchmark ranges
+  const preferred = candidates.find((ip) => {
+    if (ip.startsWith("192.168.")) return true
+    if (ip.startsWith("10.")) return true
+    const second = parseInt(ip.split(".")[1], 10)
+    if (ip.startsWith("172.") && second >= 16 && second <= 31) return true
+    return false
+  })
+  return preferred ?? candidates[0] ?? ""
 }
 
 function startProcess(name, command, args, extraEnv = {}) {

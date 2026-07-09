@@ -161,8 +161,13 @@ fn list_tree_sync(
     dir: &Path,
     recursive: bool,
 ) -> Result<Vec<FileNode>, ApiError> {
+    let read_dir = match std::fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
     let mut out = Vec::new();
-    for entry in std::fs::read_dir(dir)? {
+    for entry in read_dir {
         let entry = entry?;
         let meta = entry.metadata()?;
         let path = entry.path();

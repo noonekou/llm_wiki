@@ -59,6 +59,10 @@ impl IntoResponse for ApiError {
 
 impl From<std::io::Error> for ApiError {
     fn from(err: std::io::Error) -> Self {
-        Self::Internal(err.to_string())
+        if err.kind() == std::io::ErrorKind::NotFound {
+            Self::NotFound(err.to_string())
+        } else {
+            Self::Internal(err.to_string())
+        }
     }
 }

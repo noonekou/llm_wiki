@@ -62,6 +62,7 @@ import type {
 import { isHostedDirectory } from "../hosted/types"
 import { summarizeHostedJobProgress, type HostedJobProgress } from "./job-progress"
 import { resolveHostedMarkdownLink } from "./markdown-link-navigation"
+import { HostedFloatingChat } from "./HostedFloatingChat"
 
 const SELECTED_PROJECT_STORAGE_KEY = "llm-wiki-obsidian-web-selected-project"
 const MOBILE_QUERY = "(max-width: 900px)"
@@ -375,6 +376,7 @@ export default function HostedApp() {
   const sourceSignatureRef = useRef("")
   const autoRescanSuppressedUntilRef = useRef(0)
   const selectedProjectIdRef = useRef<string | null>(selectedProjectId)
+  const pendingJobsRef = useRef<JobSummary[]>([])
 
   const selectedProject = projects.find((project) => project.id === selectedProjectId) ?? null
   const flatFiles = useMemo(() => flattenFileTree(fileTree), [fileTree])
@@ -389,7 +391,12 @@ export default function HostedApp() {
   ).length
   const projectIsEmpty = sourceFileCount === 0 && !projectHasUserContent(fileTree)
   const previewTree = useMemo(() => fileTree.map(mapTreeNode), [fileTree])
-  const pendingJobs = jobs.filter(isPendingJob)
+  const pendingJobs = useMemo(() => jobs.filter(isPendingJob), [jobs])
+  pendingJobsRef.current = pendingJobs
+  const pendingJobIds = useMemo(
+    () => pendingJobs.map((j) => j.id).sort().join(","),
+    [pendingJobs],
+  )
   const pendingJobProgress = useMemo(
     () => pendingJobs.map((job) => summarizeHostedJobProgress(job, jobEventsById[job.id] ?? [])),
     [jobEventsById, pendingJobs],
@@ -546,7 +553,7 @@ export default function HostedApp() {
   }, [loadProject, pageLoading, selectedProjectId])
 
   useEffect(() => {
-    if (!selectedProjectId || pendingJobs.length === 0) {
+    if (!selectedProjectId || pendingJobIds === "") {
       return
     }
 
@@ -554,8 +561,9 @@ export default function HostedApp() {
 
     const pollJobEvents = async (): Promise<void> => {
       try {
+        const jobs = pendingJobsRef.current
         const results = await Promise.all(
-          pendingJobs.map(async (job) => {
+          jobs.map(async (job) => {
             const response = await hostedApi.getJobEvents(selectedProjectId, job.id)
             return [job.id, response.events] as const
           }),
@@ -586,7 +594,7 @@ export default function HostedApp() {
       cancelled = true
       window.clearInterval(interval)
     }
-  }, [pendingJobs, selectedProjectId])
+  }, [pendingJobIds, selectedProjectId])
 
   useEffect(() => {
     if (!selectedProjectId || !selectedFilePath || !isPreviewableTextPath(selectedFilePath)) {
@@ -627,12 +635,12 @@ export default function HostedApp() {
   }, [loadProject, selectedFilePath, selectedProjectId])
 
   useEffect(() => {
-    if (!selectedProjectId || pendingJobs.length === 0) {
+    if (!selectedProjectId || pendingJobIds === "") {
       return
     }
 
     let cancelled = false
-    let previousPendingIds = new Set(pendingJobs.map((job) => job.id))
+    let previousPendingIds = new Set(pendingJobsRef.current.map((job) => job.id))
 
     const pollJobs = async (): Promise<void> => {
       try {
@@ -670,7 +678,7 @@ export default function HostedApp() {
       cancelled = true
       window.clearInterval(interval)
     }
-  }, [loadProject, pendingJobs, selectedProjectId])
+  }, [loadProject, pendingJobIds, selectedProjectId])
 
   useEffect(() => {
     if (!selectedProjectId) {
@@ -685,7 +693,7 @@ export default function HostedApp() {
       if (Date.now() < autoRescanSuppressedUntilRef.current) {
         return
       }
-      if (pendingJobs.length > 0) {
+      if (pendingJobsRef.current.length > 0) {
         return
       }
 
@@ -736,7 +744,7 @@ export default function HostedApp() {
       cancelled = true
       window.clearInterval(interval)
     }
-  }, [pendingJobs.length, selectedProjectId])
+  }, [pendingJobIds, selectedProjectId])
 
   useEffect(() => {
     if (!selectedProjectId || !selectedFilePath || !isPreviewableTextPath(selectedFilePath)) {
@@ -748,7 +756,7 @@ export default function HostedApp() {
       if (document.hidden) {
         return
       }
-      if (pendingJobs.length > 0) {
+      if (pendingJobsRef.current.length > 0) {
         return
       }
 
@@ -786,7 +794,7 @@ export default function HostedApp() {
       cancelled = true
       window.clearInterval(interval)
     }
-  }, [loadProject, pendingJobs.length, selectedFilePath, selectedProjectId])
+  }, [loadProject, selectedFilePath, selectedProjectId])
 
   async function handleCreateProject(event: FormEvent<HTMLFormElement>): Promise<void> {
     event.preventDefault()
@@ -1215,6 +1223,7 @@ export default function HostedApp() {
       ) : null}
 
       <ToastStack errorMessage={errorMessage} noticeMessage={noticeMessage} />
+      {selectedProjectId && <HostedFloatingChat projectId={selectedProjectId} webSearchEnabled={health?.webSearchEnabled ?? false} />}
     </div>
   )
 }
@@ -2092,7 +2101,7 @@ function PreviewPane({
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      <div className="relative border-b border-border/70 bg-background/82 px-4 py-3 backdrop-blur-sm">
+      <div className="relative z-10 border-b border-border/70 bg-background/82 px-4 py-3 backdrop-blur-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">
             <Breadcrumb>

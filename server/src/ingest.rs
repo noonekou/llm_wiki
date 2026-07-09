@@ -1056,6 +1056,7 @@ mod tests {
             metadata_path: root.join("metadata.json"),
             desktop_app_state_path: None,
             hosted_llm: None,
+            web_search: None,
             demo_user_id: Uuid::parse_str("11111111-1111-4111-8111-111111111111").unwrap(),
             demo_user_email: "demo@llm-wiki.local".to_string(),
             demo_user_name: "Demo User".to_string(),

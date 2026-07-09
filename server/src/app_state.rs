@@ -1236,6 +1236,7 @@ mod tests {
             metadata_path: workspace_root.join("hosted-metadata.json"),
             desktop_app_state_path: None,
             hosted_llm: None,
+            web_search: None,
             demo_user_id: Uuid::new_v4(),
             demo_user_email: "demo@llm-wiki.local".to_string(),
             demo_user_name: "Demo User".to_string(),
