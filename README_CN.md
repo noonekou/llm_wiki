@@ -349,7 +349,7 @@ LLM Wiki 是一个跨平台桌面应用，能将你的文档自动转化为有�
 - **设置持久化** —— LLM 提供商、API 密钥、模型、上下文大小、语言通过 Tauri Store 保存
 - **Obsidian 配置** —— 自动生成 `.obsidian/` 目录及推荐设置
 - **Markdown 渲染** —— 带边框的 GFM 表格、代码块、聊天和预览中的 wikilink 处理
-- **多 LLM 提供商** —— OpenAI、Anthropic、Google、Ollama、自定义 —— 各有特定的流式传输和请求头
+- **多 LLM 提供商** —— OpenAI、Anthropic、Google、Ollama、自定义 —— 各有特定的流式传输和请求头；自定义提供商支持 `chat_completions`、`responses`（OpenAI Responses API）和 `anthropic_messages` 三种 API 模式
 - **15 分钟超时** —— 长时间摄入操作不会过早失败
 - **dataVersion 信号** —— 图谱和 UI 在 Wiki 内容变更时自动刷新
 
@@ -409,6 +409,151 @@ npm run tauri build    # 生产构建
 7. 浏览 **知识图谱** 查看关联
 8. 查看 **审核** 处理需要你关注的项目
 9. 定期运行 **Lint** 维护 Wiki 健康度
+
+## 托管 Web（Obsidian-Web）模式
+
+仓库内置了 Rust + Axum 后端服务器（`server/`）和浏览器端前端（`obsidian-web` 模式），二者直接通信。
+
+### 本地启动
+
+一条命令：
+
+```bash
+npm install
+npm run obsidian-web
+```
+
+同时启动：
+
+- 后端 API：`http://127.0.0.1:8787`
+- Web 前端：`http://127.0.0.1:1422`
+
+手动两终端模式：
+
+```bash
+# 终端 1：后端 API
+cargo run --manifest-path server/Cargo.toml
+
+# 终端 2：Web 前端（obsidian-web 模式）
+npm install
+npm run dev:obsidian-web
+```
+
+一键启动的可选覆盖参数：
+
+```bash
+LLM_WIKI_SERVER_HOST=127.0.0.1
+LLM_WIKI_SERVER_PORT=8787
+LLM_WIKI_HOSTED_WEB_HOST=127.0.0.1
+LLM_WIKI_HOSTED_WEB_PORT=1422
+VITE_LLM_WIKI_SERVER_URL=http://127.0.0.1:8787
+```
+
+### 配置 LLM 模型
+
+服务器通过环境变量读取 LLM 配置。未设置时，自动从本地桌面应用的配置文件读取。
+
+| 环境变量 | 说明 |
+|----------|------|
+| `LLM_WIKI_SERVER_LLM_PROVIDER` | `openai`、`anthropic` 或 `custom` |
+| `LLM_WIKI_SERVER_LLM_MODEL` | 模型名（如 `gpt-4.1-mini`、`claude-sonnet-4-6`） |
+| `LLM_WIKI_SERVER_LLM_API_KEY` | API 密钥（`openai` / `anthropic` 必填） |
+| `LLM_WIKI_SERVER_LLM_BASE_URL` | Base URL（`custom` 必填，如 Ollama 地址） |
+| `LLM_WIKI_SERVER_LLM_API_MODE` | `chat_completions`、`responses` 或 `anthropic_messages` |
+| `LLM_WIKI_SERVER_LLM_MAX_TOKENS` | 覆盖最大输出 token 数 |
+| `LLM_WIKI_SERVER_LLM_TEMPERATURE` | 覆盖采样温度 |
+
+**自定义提供商**（`LLM_WIKI_SERVER_LLM_PROVIDER=custom`）可对接任意自托管或第三方端点。将 `LLM_WIKI_SERVER_LLM_BASE_URL` 设为根地址，并选择对应的 `api_mode`：
+
+| `api_mode` | 请求格式 | 适用场景 |
+|------------|----------|----------|
+| `chat_completions` | POST `{base_url}/chat/completions` | Ollama、vLLM、LM Studio、OpenRouter 等 OpenAI 兼容 API |
+| `responses` | POST `{base_url}/responses` | OpenAI Responses API（o 系列推理模型） |
+| `anthropic_messages` | POST `{base_url}/v1/messages` | Anthropic Messages API、Vertex AI Claude |
+
+示例：
+
+```bash
+# OpenAI
+export LLM_WIKI_SERVER_LLM_PROVIDER=openai
+export LLM_WIKI_SERVER_LLM_MODEL=gpt-4.1-mini
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-...
+
+# Anthropic
+export LLM_WIKI_SERVER_LLM_PROVIDER=anthropic
+export LLM_WIKI_SERVER_LLM_MODEL=claude-sonnet-4-6
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-ant-...
+
+# Ollama（本地部署，无需密钥）
+export LLM_WIKI_SERVER_LLM_PROVIDER=custom
+export LLM_WIKI_SERVER_LLM_BASE_URL=http://127.0.0.1:11434/v1
+export LLM_WIKI_SERVER_LLM_MODEL=qwen3:8b
+export LLM_WIKI_SERVER_LLM_API_MODE=chat_completions
+
+# OpenRouter（单一端点接入多种模型）
+export LLM_WIKI_SERVER_LLM_PROVIDER=custom
+export LLM_WIKI_SERVER_LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_WIKI_SERVER_LLM_MODEL=google/gemini-2.5-flash
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-or-...
+export LLM_WIKI_SERVER_LLM_API_MODE=chat_completions
+
+# OpenAI Responses API（o 系列推理模型）
+export LLM_WIKI_SERVER_LLM_PROVIDER=custom
+export LLM_WIKI_SERVER_LLM_BASE_URL=https://api.openai.com/v1
+export LLM_WIKI_SERVER_LLM_MODEL=o4-mini
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-...
+export LLM_WIKI_SERVER_LLM_API_MODE=responses
+```
+
+**桌面应用自动同步**：未设置任何 `LLM_WIKI_SERVER_LLM_*` 环境变量时，服务器会自动读取本地桌面应用的配置文件（macOS：`~/Library/Application Support/com.llmwiki.app/app-state.json`），无需额外配置。
+
+### 网络搜索（服务器端）
+
+```bash
+# Tavily
+export LLM_WIKI_SERVER_WEB_SEARCH_PROVIDER=tavily
+export LLM_WIKI_SERVER_WEB_SEARCH_API_KEY=tvly-...
+
+# SearXNG
+export LLM_WIKI_SERVER_WEB_SEARCH_PROVIDER=searxng
+export LLM_WIKI_SERVER_WEB_SEARCH_URL=http://your-searxng:8080
+```
+
+### 部署
+
+**局域网访问** —— 将服务器和前端暴露到本地网络：
+
+```bash
+npm run obsidian-web:lan
+```
+
+将 API 和 Vite 开发服务器同时绑定到 `0.0.0.0`，并打印局域网 IP 供其他设备访问。
+
+**生产构建** —— 编译静态包，可部署到任意 HTTP 服务器：
+
+```bash
+npm run build:obsidian-web
+# 输出：dist/（obsidian-web 模式）
+```
+
+### 配置前端目标地址
+
+如果 API 不在 `127.0.0.1:8787`：
+
+```bash
+export VITE_LLM_WIKI_SERVER_URL=http://your-server:8787
+npm run dev:obsidian-web
+```
+
+### 当前已支持的功能
+
+- 项目列表与创建
+- 成员列表、角色更新与移除
+- 文件树、Wiki 编辑、删除与资料源上传
+- Wiki 和原始资料的关键词搜索
+- 知识图谱获取与轻量浏览器预览
+- 对话列表、知识库接地聊天与引用展示
+- 任务列表、手动触发摄入/重扫/重索引，以及事件历史
 
 ## 本地 HTTP API + MCP Server + AI Agent Skill
 

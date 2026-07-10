@@ -11,7 +11,7 @@ use tokio::sync::RwLock;
 use uuid::Uuid;
 
 use crate::{
-    config::Config,
+    config::{Config, HostedLlmConfig, HostedLlmConfigFile},
     error::ApiError,
     models::{
         ChatMessage, ConversationSummary, HostedJob, HostedProject, JobEvent, JobStatus,
@@ -25,6 +25,8 @@ pub struct AppState {
     pub db_pool: Option<PgPool>,
     pub projects: RwLock<HashMap<Uuid, HostedProject>>,
     pub file_revisions: RwLock<HashMap<String, u64>>,
+    /// LLM config saved via the web UI (overrides config.hosted_llm when not from env vars)
+    pub settings_llm: RwLock<Option<HostedLlmConfig>>,
     pub jobs: RwLock<HashMap<Uuid, HostedJob>>,
     pub conversations: RwLock<HashMap<Uuid, ConversationSummary>>,
     pub messages: RwLock<HashMap<Uuid, Vec<ChatMessage>>>,
@@ -38,12 +40,14 @@ impl AppState {
             db_pool,
             projects: RwLock::new(HashMap::new()),
             file_revisions: RwLock::new(HashMap::new()),
+            settings_llm: RwLock::new(None),
             jobs: RwLock::new(HashMap::new()),
             conversations: RwLock::new(HashMap::new()),
             messages: RwLock::new(HashMap::new()),
             job_event_counter: RwLock::new(0),
         };
         state.load_local_metadata().await?;
+        state.load_settings_llm().await;
         state.ensure_demo_user().await?;
         Ok(state)
     }
@@ -1033,6 +1037,69 @@ impl AppState {
         .execute(pool)
         .await
         .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// Returns the LLM config to use for chat requests.
+    /// Priority: env vars (immutable) > web UI settings > desktop app state > none.
+    pub async fn effective_llm(&self) -> Option<HostedLlmConfig> {
+        if self.config.llm_from_env {
+            return self.config.hosted_llm.clone();
+        }
+        let saved = self.settings_llm.read().await.clone();
+        saved.or_else(|| self.config.hosted_llm.clone())
+    }
+
+    fn settings_llm_path(&self) -> std::path::PathBuf {
+        self.config
+            .metadata_path
+            .parent()
+            .unwrap_or(&self.config.metadata_path)
+            .join("hosted-llm-config.json")
+    }
+
+    async fn load_settings_llm(&self) {
+        let path = self.settings_llm_path();
+        let raw = match tokio::fs::read_to_string(&path).await {
+            Ok(raw) => raw,
+            Err(_) => return,
+        };
+        match serde_json::from_str::<HostedLlmConfigFile>(&raw) {
+            Ok(file) => match HostedLlmConfig::try_from(file) {
+                Ok(cfg) => {
+                    *self.settings_llm.write().await = Some(cfg);
+                }
+                Err(err) => {
+                    tracing::warn!("ignoring invalid hosted-llm-config.json: {err}");
+                }
+            },
+            Err(err) => {
+                tracing::warn!("failed to parse hosted-llm-config.json: {err}");
+            }
+        }
+    }
+
+    pub async fn save_settings_llm(
+        &self,
+        cfg: Option<HostedLlmConfig>,
+    ) -> Result<(), ApiError> {
+        let path = self.settings_llm_path();
+        match &cfg {
+            None => {
+                let _ = tokio::fs::remove_file(&path).await;
+            }
+            Some(c) => {
+                let file = HostedLlmConfigFile::from(c);
+                let payload = serde_json::to_vec_pretty(&file).map_err(|e| {
+                    ApiError::Internal(format!("failed to serialize llm config: {e}"))
+                })?;
+                if let Some(parent) = path.parent() {
+                    tokio::fs::create_dir_all(parent).await?;
+                }
+                tokio::fs::write(&path, payload).await?;
+            }
+        }
+        *self.settings_llm.write().await = cfg;
         Ok(())
     }
 

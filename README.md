@@ -349,7 +349,7 @@ The original is platform-agnostic (abstract pattern). We handle concrete cross-p
 - **Settings persistence** — LLM provider, API key, model, context size, language saved via Tauri Store
 - **Obsidian config** — auto-generated `.obsidian/` directory with recommended settings
 - **Markdown rendering** — GFM tables with borders, proper code blocks, wikilink processing in chat and preview
-- **Multi-provider LLM support** — OpenAI, Anthropic, Google, Ollama, Custom — each with provider-specific streaming and headers
+- **Multi-provider LLM support** — OpenAI, Anthropic, Google, Ollama, Custom — each with provider-specific streaming and headers; Custom provider supports `chat_completions`, `responses` (OpenAI Responses API), and `anthropic_messages` API modes
 - **15-minute timeout** — long ingest operations won't fail prematurely
 - **dataVersion signaling** — graph and UI automatically refresh when wiki content changes
 
@@ -410,23 +410,23 @@ npm run tauri build    # Production build
 8. Check **Review** for items needing your attention
 9. Run **Lint** periodically to maintain wiki health
 
-## Hosted Web MVP
+## Hosted Web (Obsidian-Web) Mode
 
-The repo now includes a hosted API server in `server/` plus a browser-safe frontend entry that talks to it directly.
+The repo includes a hosted API server (`server/`, Rust + Axum) and a browser-safe frontend (`obsidian-web` mode) that communicates with it directly.
 
-### Run locally
+### Start locally
 
 One command:
 
 ```bash
 npm install
-npm run hosted
+npm run obsidian-web
 ```
 
 That starts both:
 
 - hosted API on `http://127.0.0.1:8787`
-- hosted web UI on `http://127.0.0.1:1420`
+- web UI on `http://127.0.0.1:1422`
 
 Manual two-terminal mode:
 
@@ -434,15 +434,10 @@ Manual two-terminal mode:
 # terminal 1: hosted API
 cargo run --manifest-path server/Cargo.toml
 
-# terminal 2: hosted web frontend
+# terminal 2: web frontend (obsidian-web mode)
 npm install
-npm run dev:hosted
+npm run dev:obsidian-web
 ```
-
-Defaults:
-
-- hosted API: `http://127.0.0.1:8787`
-- hosted web UI: Vite dev server on `http://127.0.0.1:1420`
 
 Optional overrides for the one-command launcher:
 
@@ -450,23 +445,104 @@ Optional overrides for the one-command launcher:
 LLM_WIKI_SERVER_HOST=127.0.0.1
 LLM_WIKI_SERVER_PORT=8787
 LLM_WIKI_HOSTED_WEB_HOST=127.0.0.1
-LLM_WIKI_HOSTED_WEB_PORT=1420
+LLM_WIKI_HOSTED_WEB_PORT=1422
 VITE_LLM_WIKI_SERVER_URL=http://127.0.0.1:8787
+```
+
+### Configure LLM
+
+The server reads LLM settings from environment variables. If none are set, it automatically reads from your local desktop app config.
+
+| Variable | Description |
+|----------|-------------|
+| `LLM_WIKI_SERVER_LLM_PROVIDER` | `openai`, `anthropic`, or `custom` |
+| `LLM_WIKI_SERVER_LLM_MODEL` | Model name (e.g. `gpt-4.1-mini`, `claude-sonnet-4-6`) |
+| `LLM_WIKI_SERVER_LLM_API_KEY` | API key (required for `openai` / `anthropic`) |
+| `LLM_WIKI_SERVER_LLM_BASE_URL` | Base URL (required for `custom`, e.g. Ollama endpoint) |
+| `LLM_WIKI_SERVER_LLM_API_MODE` | `chat_completions`, `responses`, or `anthropic_messages` |
+| `LLM_WIKI_SERVER_LLM_MAX_TOKENS` | Override max output tokens |
+| `LLM_WIKI_SERVER_LLM_TEMPERATURE` | Override temperature |
+
+**Custom provider** (`LLM_WIKI_SERVER_LLM_PROVIDER=custom`) connects to any self-hosted or third-party endpoint. Set `LLM_WIKI_SERVER_LLM_BASE_URL` to the root URL and choose the matching `api_mode`:
+
+| `api_mode` | Wire format | Compatible with |
+|------------|-------------|-----------------|
+| `chat_completions` | POST `{base_url}/chat/completions` | Ollama, vLLM, LM Studio, OpenRouter, most OpenAI-compatible APIs |
+| `responses` | POST `{base_url}/responses` | OpenAI Responses API (o-series reasoning models) |
+| `anthropic_messages` | POST `{base_url}/v1/messages` | Anthropic Messages API, Vertex AI Claude |
+
+Examples:
+
+```bash
+# OpenAI
+export LLM_WIKI_SERVER_LLM_PROVIDER=openai
+export LLM_WIKI_SERVER_LLM_MODEL=gpt-4.1-mini
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-...
+
+# Anthropic
+export LLM_WIKI_SERVER_LLM_PROVIDER=anthropic
+export LLM_WIKI_SERVER_LLM_MODEL=claude-sonnet-4-6
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-ant-...
+
+# Ollama (local, no key required)
+export LLM_WIKI_SERVER_LLM_PROVIDER=custom
+export LLM_WIKI_SERVER_LLM_BASE_URL=http://127.0.0.1:11434/v1
+export LLM_WIKI_SERVER_LLM_MODEL=qwen3:8b
+export LLM_WIKI_SERVER_LLM_API_MODE=chat_completions
+
+# OpenRouter (any model via a single endpoint)
+export LLM_WIKI_SERVER_LLM_PROVIDER=custom
+export LLM_WIKI_SERVER_LLM_BASE_URL=https://openrouter.ai/api/v1
+export LLM_WIKI_SERVER_LLM_MODEL=google/gemini-2.5-flash
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-or-...
+export LLM_WIKI_SERVER_LLM_API_MODE=chat_completions
+
+# OpenAI Responses API (o-series reasoning models)
+export LLM_WIKI_SERVER_LLM_PROVIDER=custom
+export LLM_WIKI_SERVER_LLM_BASE_URL=https://api.openai.com/v1
+export LLM_WIKI_SERVER_LLM_MODEL=o4-mini
+export LLM_WIKI_SERVER_LLM_API_KEY=sk-...
+export LLM_WIKI_SERVER_LLM_API_MODE=responses
+```
+
+**Desktop app auto-sync**: When no `LLM_WIKI_SERVER_LLM_*` env vars are set, the server reads LLM settings directly from your installed desktop app's config file — no extra configuration needed if the desktop app is already set up.
+
+### Web search (server)
+
+```bash
+# Tavily
+export LLM_WIKI_SERVER_WEB_SEARCH_PROVIDER=tavily
+export LLM_WIKI_SERVER_WEB_SEARCH_API_KEY=tvly-...
+
+# SearXNG
+export LLM_WIKI_SERVER_WEB_SEARCH_PROVIDER=searxng
+export LLM_WIKI_SERVER_WEB_SEARCH_URL=http://your-searxng:8080
+```
+
+### Deployment
+
+**LAN access** — expose the server and UI on your local network:
+
+```bash
+npm run obsidian-web:lan
+```
+
+Binds both the API and the Vite dev server to `0.0.0.0`, then prints the LAN IP for other devices.
+
+**Production build** — static bundle for serving behind any HTTP server:
+
+```bash
+npm run build:obsidian-web
+# Output: dist/ (obsidian-web mode)
 ```
 
 ### Configure the frontend target
 
-If the hosted API is not running on `127.0.0.1:8787`, set:
+If the hosted API is not on `127.0.0.1:8787`:
 
 ```bash
 export VITE_LLM_WIKI_SERVER_URL=http://your-server:8787
-npm run dev:hosted
-```
-
-For a production browser build:
-
-```bash
-npm run build:hosted
+npm run dev:obsidian-web
 ```
 
 ### Current hosted surface

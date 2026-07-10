@@ -20,6 +20,42 @@ pub struct HealthResponse {
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
+pub struct LlmSettingsResponse {
+    /// Whether any LLM is currently configured (env, saved, or desktop).
+    pub configured: bool,
+    /// true when config comes from env vars and cannot be changed via the web UI.
+    pub readonly: bool,
+    /// "env" | "saved" | "desktop" | "none"
+    pub source: String,
+    pub provider: Option<String>,
+    pub model: Option<String>,
+    /// true when api_key is non-empty (key itself is never sent to the browser).
+    pub api_key_set: bool,
+    pub base_url: Option<String>,
+    pub api_mode: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpdateLlmSettingsRequest {
+    pub provider: String,
+    pub model: String,
+    /// Send the literal string "********" to keep the existing key unchanged.
+    pub api_key: String,
+    pub base_url: Option<String>,
+    pub api_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TestLlmResponse {
+    pub ok: bool,
+    pub latency_ms: u64,
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UserSummary {
     pub id: Uuid,
     pub email: String,

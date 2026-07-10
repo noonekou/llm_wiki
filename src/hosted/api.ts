@@ -10,6 +10,7 @@ import type {
   JobResponse,
   JobsResponse,
   LoginResponse,
+  LlmSettingsResponse,
   MessagesResponse,
   DeleteProjectResponse,
   ProjectMembersResponse,
@@ -17,6 +18,8 @@ import type {
   ProjectsResponse,
   ProjectRole,
   SearchResponse,
+  TestLlmResponse,
+  UpdateLlmSettingsRequest,
   UploadsResponse,
   ApiErrorResponse,
 } from "./types"
@@ -306,5 +309,25 @@ export const hostedApi = {
   },
   getJobEvents(projectId: string, jobId: string): Promise<JobEventsResponse> {
     return requestJson<JobEventsResponse>(`/api/v1/projects/${projectId}/jobs/${jobId}/events`)
+  },
+  getLlmSettings(): Promise<LlmSettingsResponse> {
+    return requestJson<LlmSettingsResponse>("/api/v1/settings/llm")
+  },
+  saveLlmSettings(req: UpdateLlmSettingsRequest): Promise<LlmSettingsResponse> {
+    return requestJson<LlmSettingsResponse>("/api/v1/settings/llm", {
+      method: "PUT",
+      bodyJson: req,
+    })
+  },
+  deleteLlmSettings(): Promise<LlmSettingsResponse> {
+    return requestJson<LlmSettingsResponse>("/api/v1/settings/llm", {
+      method: "DELETE",
+    })
+  },
+  testLlmSettings(req: UpdateLlmSettingsRequest): Promise<TestLlmResponse> {
+    return requestJson<TestLlmResponse>("/api/v1/settings/llm/test", {
+      method: "POST",
+      bodyJson: req,
+    })
   },
 }

@@ -10,6 +10,35 @@ export interface HealthResponse {
   webSearchEnabled: boolean
 }
 
+export interface LlmSettingsResponse {
+  configured: boolean
+  /** true when config comes from env vars and cannot be changed via the web UI */
+  readonly: boolean
+  /** "env" | "saved" | "desktop" | "none" */
+  source: string
+  provider?: string
+  model?: string
+  /** true when api_key is non-empty (key itself is never sent to the browser) */
+  apiKeySet: boolean
+  baseUrl?: string
+  apiMode?: string
+}
+
+export interface UpdateLlmSettingsRequest {
+  provider: string
+  model: string
+  /** Send "********" to keep the existing key unchanged */
+  apiKey: string
+  baseUrl?: string
+  apiMode: string
+}
+
+export interface TestLlmResponse {
+  ok: boolean
+  latencyMs: number
+  error?: string
+}
+
 export interface UserSummary {
   id: string
   email: string

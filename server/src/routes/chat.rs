@@ -186,11 +186,12 @@ pub async fn chat(
                 .await?;
         }
 
+        let effective_llm = state.effective_llm().await;
         let assistant_text = if is_greeting(&prompt)
             || (references.is_empty() && web_results.is_empty())
-            || state.config.hosted_llm.is_none()
+            || effective_llm.is_none()
         {
-            if state.config.hosted_llm.is_none() && (!references.is_empty() || !web_results.is_empty()) && !is_greeting(&prompt)
+            if effective_llm.is_none() && (!references.is_empty() || !web_results.is_empty()) && !is_greeting(&prompt)
             {
                 let _ = state
                     .append_job_event(
@@ -202,9 +203,7 @@ pub async fn chat(
             }
             build_assistant_reply(&project.summary.name, &prompt, &references, total_hits)
         } else {
-            let llm_config = state
-                .config
-                .hosted_llm
+            let llm_config = effective_llm
                 .as_ref()
                 .ok_or_else(|| ApiError::Internal("hosted LLM config missing".to_string()))?;
             let history = state

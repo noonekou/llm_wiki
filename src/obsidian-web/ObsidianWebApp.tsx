@@ -13,6 +13,7 @@ import {
   Plus,
   RefreshCcw,
   Search,
+  Settings,
   Sun,
   Tag,
   Trash2,
@@ -63,6 +64,7 @@ import { isHostedDirectory } from "../hosted/types"
 import { summarizeHostedJobProgress, type HostedJobProgress } from "./job-progress"
 import { resolveHostedMarkdownLink } from "./markdown-link-navigation"
 import { HostedFloatingChat } from "./HostedFloatingChat"
+import { HostedLlmSettingsDialog } from "./HostedLlmSettingsDialog"
 
 const SELECTED_PROJECT_STORAGE_KEY = "llm-wiki-obsidian-web-selected-project"
 const MOBILE_QUERY = "(max-width: 900px)"
@@ -366,6 +368,7 @@ export default function HostedApp() {
   const [creatingProject, setCreatingProject] = useState(false)
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null)
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
+  const [llmSettingsOpen, setLlmSettingsOpen] = useState(false)
   const [fileFilter, setFileFilter] = useState("")
   const deferredFileFilter = useDeferredValue(fileFilter)
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("preview")
@@ -861,9 +864,6 @@ export default function HostedApp() {
   }
 
   async function handleRefreshWorkspace(): Promise<void> {
-    if (!selectedProjectId) {
-      return
-    }
 
     setProjectLoading(true)
     setErrorMessage(null)
@@ -874,6 +874,15 @@ export default function HostedApp() {
       setErrorMessage(describeError(error))
     } finally {
       setProjectLoading(false)
+    }
+  }
+
+  async function handleRefreshHealth(): Promise<void> {
+    try {
+      const h = await hostedApi.health()
+      setHealth(h)
+    } catch {
+      // ignore
     }
   }
 
@@ -1106,6 +1115,7 @@ export default function HostedApp() {
                     onSelectProject={openProject}
                     onCreateProject={() => setCreateDialogOpen(true)}
                     onToggleTheme={toggleTheme}
+                    onOpenSettings={() => setLlmSettingsOpen(true)}
                   />
                 </Sidebar>
                 <SidebarInset className="min-w-0">
@@ -1180,6 +1190,7 @@ export default function HostedApp() {
                   onSelectProject={openProject}
                   onCreateProject={() => setCreateDialogOpen(true)}
                   onToggleTheme={toggleTheme}
+                  onOpenSettings={() => setLlmSettingsOpen(true)}
                 />
               ) : (
                 <PreviewPane
@@ -1224,6 +1235,11 @@ export default function HostedApp() {
 
       <ToastStack errorMessage={errorMessage} noticeMessage={noticeMessage} />
       {selectedProjectId && <HostedFloatingChat projectId={selectedProjectId} webSearchEnabled={health?.webSearchEnabled ?? false} />}
+      <HostedLlmSettingsDialog
+        open={llmSettingsOpen}
+        onClose={() => setLlmSettingsOpen(false)}
+        onSaved={() => void handleRefreshHealth()}
+      />
     </div>
   )
 }
@@ -1615,6 +1631,7 @@ function ExplorerSidebar({
   onSelectProject,
   onCreateProject,
   onToggleTheme,
+  onOpenSettings,
 }: {
   project: ProjectSummary | null
   projects: ProjectSummary[]
@@ -1645,6 +1662,7 @@ function ExplorerSidebar({
   onSelectProject: (projectId: string) => void
   onCreateProject: () => void
   onToggleTheme: () => void
+  onOpenSettings: () => void
 }) {
   const [switcherOpen, setSwitcherOpen] = useState(false)
   const indicatorTone = projectLoading ? "bg-amber-400" : health?.ok ? "bg-emerald-400" : "bg-red-500"
@@ -1814,6 +1832,14 @@ function ExplorerSidebar({
             className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
           >
             {theme === "dark" ? <Moon className="size-4" /> : theme === "light" ? <Sun className="size-4" /> : <RefreshCcw className="size-4" />}
+          </button>
+          <button
+            type="button"
+            onClick={onOpenSettings}
+            title="LLM 配置"
+            className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted/60 hover:text-foreground"
+          >
+            <Settings className="size-4" />
           </button>
         </div>
       </div>

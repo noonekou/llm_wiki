@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use axum::{
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post, put},
     Router,
 };
 use tower_http::{cors::CorsLayer, trace::TraceLayer};
@@ -16,6 +16,7 @@ pub mod jobs;
 pub mod projects;
 pub mod reviews;
 pub mod search;
+pub mod settings;
 
 pub fn router(state: Arc<AppState>) -> Router {
     Router::new()
@@ -101,6 +102,13 @@ pub fn router(state: Arc<AppState>) -> Router {
             "/api/v1/projects/:project_id/events/stream",
             get(jobs::stream_project_events),
         )
+        .route(
+            "/api/v1/settings/llm",
+            get(settings::get_llm)
+                .put(settings::put_llm)
+                .delete(settings::delete_llm),
+        )
+        .route("/api/v1/settings/llm/test", post(settings::test_llm))
         .layer(CorsLayer::permissive())
         .layer(TraceLayer::new_for_http())
         .with_state(state)

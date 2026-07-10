@@ -10,6 +10,7 @@ use tracing::error;
 #[derive(Debug)]
 pub enum ApiError {
     BadRequest(String),
+    Forbidden(String),
     NotFound(String),
     Conflict(String),
     Unauthorized(String),
@@ -17,10 +18,20 @@ pub enum ApiError {
     Internal(String),
 }
 
+impl ApiError {
+    pub fn bad_request(msg: impl Into<String>) -> Self {
+        Self::BadRequest(msg.into())
+    }
+    pub fn forbidden(msg: impl Into<String>) -> Self {
+        Self::Forbidden(msg.into())
+    }
+}
+
 impl Display for ApiError {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::BadRequest(msg)
+            | Self::Forbidden(msg)
             | Self::NotFound(msg)
             | Self::Conflict(msg)
             | Self::Unauthorized(msg)
@@ -36,6 +47,7 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, message) = match self {
             Self::BadRequest(msg) => (StatusCode::BAD_REQUEST, msg),
+            Self::Forbidden(msg) => (StatusCode::FORBIDDEN, msg),
             Self::NotFound(msg) => (StatusCode::NOT_FOUND, msg),
             Self::Conflict(msg) => (StatusCode::CONFLICT, msg),
             Self::Unauthorized(msg) => (StatusCode::UNAUTHORIZED, msg),

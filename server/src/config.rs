@@ -2,7 +2,7 @@ use std::env;
 use std::net::{IpAddr, Ipv4Addr};
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 const DEFAULT_DEMO_USER_ID: &str = "11111111-1111-4111-8111-111111111111";
@@ -21,6 +21,18 @@ impl HostedLlmProvider {
             "anthropic" => Some(Self::Anthropic),
             "custom" => Some(Self::Custom),
             _ => None,
+        }
+    }
+
+    pub fn parse_pub(raw: &str) -> Option<Self> {
+        Self::parse(raw)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::OpenAi => "openai",
+            Self::Anthropic => "anthropic",
+            Self::Custom => "custom",
         }
     }
 }
@@ -45,6 +57,18 @@ impl HostedLlmApiMode {
             _ => None,
         }
     }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::ChatCompletions => "chat_completions",
+            Self::Responses => "responses",
+            Self::AnthropicMessages => "anthropic_messages",
+        }
+    }
+
+    pub fn parse_pub(raw: &str) -> Option<Self> {
+        Self::parse(raw)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -56,6 +80,54 @@ pub struct HostedLlmConfig {
     pub api_mode: HostedLlmApiMode,
     pub max_tokens: Option<u32>,
     pub temperature: Option<f32>,
+}
+
+/// Serializable version of HostedLlmConfig for persistence.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HostedLlmConfigFile {
+    pub provider: String,
+    pub api_key: String,
+    pub model: String,
+    pub base_url: String,
+    pub api_mode: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_tokens: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub temperature: Option<f32>,
+}
+
+impl From<&HostedLlmConfig> for HostedLlmConfigFile {
+    fn from(c: &HostedLlmConfig) -> Self {
+        Self {
+            provider: c.provider.as_str().to_string(),
+            api_key: c.api_key.clone(),
+            model: c.model.clone(),
+            base_url: c.base_url.clone(),
+            api_mode: c.api_mode.as_str().to_string(),
+            max_tokens: c.max_tokens,
+            temperature: c.temperature,
+        }
+    }
+}
+
+impl TryFrom<HostedLlmConfigFile> for HostedLlmConfig {
+    type Error = String;
+    fn try_from(f: HostedLlmConfigFile) -> Result<Self, Self::Error> {
+        let provider = HostedLlmProvider::parse(&f.provider)
+            .ok_or_else(|| format!("unknown provider: {}", f.provider))?;
+        let api_mode = HostedLlmApiMode::parse_pub(&f.api_mode)
+            .ok_or_else(|| format!("unknown api_mode: {}", f.api_mode))?;
+        Ok(Self {
+            provider,
+            api_key: f.api_key,
+            model: f.model,
+            base_url: f.base_url,
+            api_mode,
+            max_tokens: f.max_tokens,
+            temperature: f.temperature,
+        })
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -73,6 +145,8 @@ pub struct Config {
     pub metadata_path: PathBuf,
     pub desktop_app_state_path: Option<PathBuf>,
     pub hosted_llm: Option<HostedLlmConfig>,
+    /// true when hosted_llm was loaded from env vars (immutable — web UI cannot override)
+    pub llm_from_env: bool,
     pub web_search: Option<WebSearchConfig>,
     pub demo_user_id: Uuid,
     pub demo_user_email: String,
@@ -105,6 +179,7 @@ impl Config {
             .map(PathBuf::from)
             .unwrap_or_else(|| default_metadata_path(&workspace_root));
         let desktop_app_state_path = desktop_app_state_path_from_env();
+        let llm_from_env = hosted_llm_from_env().is_some();
         let hosted_llm = match hosted_llm_from_env() {
             Some(config) => Some(config?),
             None => hosted_llm_from_desktop_store(desktop_app_state_path.as_deref()).transpose()?,
@@ -129,6 +204,7 @@ impl Config {
             metadata_path,
             desktop_app_state_path,
             hosted_llm,
+            llm_from_env,
             web_search,
             demo_user_id,
             demo_user_email,
