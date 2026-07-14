@@ -4,12 +4,15 @@ import {
   ArrowUpRight,
   Calendar,
   Check,
+  ChevronDown,
+  ChevronRight,
   ChevronsUpDown,
   Clock,
   FolderOpen,
   FolderSync,
   LoaderCircle,
   Moon,
+  Network,
   Plus,
   RefreshCcw,
   Search,
@@ -54,6 +57,7 @@ import {
 import type {
   FileContentResponse,
   FileNode,
+  GraphNode as ApiGraphNode,
   HealthResponse,
   JobEvent,
   JobSummary,
@@ -65,6 +69,7 @@ import { summarizeHostedJobProgress, type HostedJobProgress } from "./job-progre
 import { resolveHostedMarkdownLink } from "./markdown-link-navigation"
 import { HostedFloatingChat } from "./HostedFloatingChat"
 import { HostedLlmSettingsDialog } from "./HostedLlmSettingsDialog"
+import { HostedGraphView } from "./HostedGraphView"
 
 const SELECTED_PROJECT_STORAGE_KEY = "llm-wiki-obsidian-web-selected-project"
 const MOBILE_QUERY = "(max-width: 900px)"
@@ -78,6 +83,7 @@ const SCAFFOLD_FILE_PATHS = new Set([
 
 type MobilePanel = "projects" | "files" | "preview"
 type WorkspaceAction = "rescan" | "reindex" | null
+type ViewMode = "file" | "graph"
 
 interface BrowserFileSystemFileHandle {
   kind: "file"
@@ -369,6 +375,7 @@ export default function HostedApp() {
   const [deletingProjectId, setDeletingProjectId] = useState<string | null>(null)
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [llmSettingsOpen, setLlmSettingsOpen] = useState(false)
+  const [viewMode, setViewMode] = useState<ViewMode>("file")
   const [fileFilter, setFileFilter] = useState("")
   const deferredFileFilter = useDeferredValue(fileFilter)
   const [mobilePanel, setMobilePanel] = useState<MobilePanel>("preview")
@@ -1103,6 +1110,7 @@ export default function HostedApp() {
                     previewTree={previewTree}
                     uploading={uploading}
                     workspaceAction={workspaceAction}
+                    viewMode={viewMode}
                     onChangeFilter={setFileFilter}
                     onSelectFile={handleSelectFile}
                     onDeleteProject={(projectId, projectName) =>
@@ -1116,9 +1124,16 @@ export default function HostedApp() {
                     onCreateProject={() => setCreateDialogOpen(true)}
                     onToggleTheme={toggleTheme}
                     onOpenSettings={() => setLlmSettingsOpen(true)}
+                    onToggleGraph={() => setViewMode((m) => m === "graph" ? "file" : "graph")}
                   />
                 </Sidebar>
                 <SidebarInset className="min-w-0">
+                  {viewMode === "graph" && selectedProjectId ? (
+                    <HostedGraphView
+                      projectId={selectedProjectId}
+                      onSelectFile={(path) => { setViewMode("file"); handleSelectFile(path) }}
+                    />
+                  ) : (
                   <PreviewPane
                     project={selectedProject}
                     selectedFilePath={selectedFilePath}
@@ -1140,6 +1155,7 @@ export default function HostedApp() {
                     onImportDirectory={() => void handleImportDirectory()}
                     onRefresh={() => void handleRefreshWorkspace()}
                   />
+                  )}
                 </SidebarInset>
               </SidebarProvider>
             </div>
@@ -1178,6 +1194,7 @@ export default function HostedApp() {
                   previewTree={previewTree}
                   uploading={uploading}
                   workspaceAction={workspaceAction}
+                  viewMode={viewMode}
                   onChangeFilter={setFileFilter}
                   onSelectFile={handleSelectFile}
                   onDeleteProject={(projectId, projectName) =>
@@ -1191,8 +1208,15 @@ export default function HostedApp() {
                   onCreateProject={() => setCreateDialogOpen(true)}
                   onToggleTheme={toggleTheme}
                   onOpenSettings={() => setLlmSettingsOpen(true)}
+                  onToggleGraph={() => { setViewMode((m) => m === "graph" ? "file" : "graph"); setMobilePanel("preview") }}
                 />
               ) : (
+                viewMode === "graph" && selectedProjectId ? (
+                  <HostedGraphView
+                    projectId={selectedProjectId}
+                    onSelectFile={(path) => { setViewMode("file"); handleSelectFile(path); setMobilePanel("preview") }}
+                  />
+                ) : (
                 <PreviewPane
                   project={selectedProject}
                   selectedFilePath={selectedFilePath}
@@ -1213,6 +1237,7 @@ export default function HostedApp() {
                   onImportDirectory={() => void handleImportDirectory()}
                   onRefresh={() => void handleRefreshWorkspace()}
                 />
+                )
               )}
             </div>
           </div>
@@ -1621,6 +1646,7 @@ function ExplorerSidebar({
   previewTree,
   uploading,
   workspaceAction,
+  viewMode,
   onChangeFilter,
   onSelectFile,
   onDeleteProject,
@@ -1632,6 +1658,7 @@ function ExplorerSidebar({
   onCreateProject,
   onToggleTheme,
   onOpenSettings,
+  onToggleGraph,
 }: {
   project: ProjectSummary | null
   projects: ProjectSummary[]
@@ -1652,6 +1679,7 @@ function ExplorerSidebar({
   previewTree: FileTreeViewNode[]
   uploading: boolean
   workspaceAction: WorkspaceAction
+  viewMode: ViewMode
   onChangeFilter: (value: string) => void
   onSelectFile: (path: string) => void
   onDeleteProject: (projectId: string, projectName: string) => void
@@ -1663,8 +1691,10 @@ function ExplorerSidebar({
   onCreateProject: () => void
   onToggleTheme: () => void
   onOpenSettings: () => void
+  onToggleGraph: () => void
 }) {
   const [switcherOpen, setSwitcherOpen] = useState(false)
+  const [sidebarTab, setSidebarTab] = useState<"files" | "knowledge">("files")
   const indicatorTone = projectLoading ? "bg-amber-400" : health?.ok ? "bg-emerald-400" : "bg-red-500"
 
   return (
@@ -1745,6 +1775,36 @@ function ExplorerSidebar({
         ) : null}
       </div>
 
+      {/* Tab toggle: Files | Knowledge */}
+      <div className="flex border-b border-border/70">
+        <button
+          type="button"
+          onClick={() => setSidebarTab("files")}
+          className={cn(
+            "flex-1 py-2 text-xs font-medium transition-colors",
+            sidebarTab === "files"
+              ? "border-b-2 border-primary text-primary"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          文件
+        </button>
+        <button
+          type="button"
+          onClick={() => setSidebarTab("knowledge")}
+          className={cn(
+            "flex-1 py-2 text-xs font-medium transition-colors",
+            sidebarTab === "knowledge"
+              ? "border-b-2 border-primary text-primary"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          知识
+        </button>
+      </div>
+
+      {sidebarTab === "files" ? (
+        <>
       {/* Stats + actions + search */}
       <div className="border-b border-border/70 px-4 py-4">
         <div className="grid grid-cols-3 gap-2 text-center text-xs">
@@ -1809,6 +1869,22 @@ function ExplorerSidebar({
           emptyState="目录为空。先导入文件或目录。"
         />
       </div>
+        </>
+      ) : (
+        /* Knowledge panel */
+        <div className="min-h-0 flex-1 overflow-hidden">
+          {selectedProjectId ? (
+            <KnowledgePanel
+              projectId={selectedProjectId}
+              onSelectFile={onSelectFile}
+            />
+          ) : (
+            <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+              请先选择工程
+            </div>
+          )}
+        </div>
+      )}
 
       {/* User info at bottom */}
       <div className="border-t border-border/70 px-3 py-3">
@@ -1841,8 +1917,163 @@ function ExplorerSidebar({
           >
             <Settings className="size-4" />
           </button>
+          <button
+            type="button"
+            onClick={onToggleGraph}
+            title={viewMode === "graph" ? "返回文件视图" : "知识图谱"}
+            className={cn(
+              "shrink-0 rounded-lg p-1.5 transition-colors hover:bg-muted/60 hover:text-foreground",
+              viewMode === "graph" ? "text-primary" : "text-muted-foreground",
+            )}
+          >
+            <Network className="size-4" />
+          </button>
         </div>
       </div>
+    </div>
+  )
+}
+
+
+const NODE_TYPE_LABELS: Record<string, string> = {
+  entity: "实体",
+  concept: "概念",
+  source: "来源",
+  query: "查询",
+  synthesis: "综合",
+  overview: "概览",
+  comparison: "对比",
+  finding: "发现",
+  thesis: "论点",
+  methodology: "方法",
+  other: "其他",
+}
+
+const NODE_TYPE_ORDER = ["overview", "entity", "concept", "source", "synthesis", "finding", "query", "comparison", "thesis", "methodology", "other"]
+
+const NODE_TYPE_COLORS: Record<string, string> = {
+  entity: "#60a5fa",
+  concept: "#c084fc",
+  source: "#fb923c",
+  query: "#4ade80",
+  synthesis: "#f87171",
+  overview: "#facc15",
+  comparison: "#2dd4bf",
+  finding: "#a855f7",
+  thesis: "#f43f5e",
+  methodology: "#14b8a6",
+  other: "#94a3b8",
+}
+
+function KnowledgePanel({
+  projectId,
+  onSelectFile,
+}: {
+  projectId: string
+  onSelectFile: (path: string) => void
+}) {
+  const [nodes, setNodes] = useState<ApiGraphNode[]>([])
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+
+  useEffect(() => {
+    setLoading(true)
+    setError(null)
+    hostedApi.graphProject(projectId, { limit: 500 })
+      .then((res) => setNodes(res.nodes))
+      .catch((err: unknown) => setError(err instanceof Error ? err.message : "加载失败"))
+      .finally(() => setLoading(false))
+  }, [projectId])
+
+  const grouped = useMemo(() => {
+    const map = new Map<string, ApiGraphNode[]>()
+    for (const n of nodes) {
+      const type = n.nodeType
+      if (!map.has(type)) map.set(type, [])
+      map.get(type)!.push(n)
+    }
+    // Sort each group by label
+    for (const [, arr] of map) arr.sort((a, b) => a.label.localeCompare(b.label))
+    // Return in priority order
+    const result: Array<{ type: string; items: ApiGraphNode[] }> = []
+    for (const type of NODE_TYPE_ORDER) {
+      if (map.has(type)) result.push({ type, items: map.get(type)! })
+    }
+    for (const [type, items] of map) {
+      if (!NODE_TYPE_ORDER.includes(type)) result.push({ type, items })
+    }
+    return result
+  }, [nodes])
+
+  const toggleCollapsed = (type: string) => {
+    setCollapsed((prev) => {
+      const next = new Set(prev)
+      if (next.has(type)) next.delete(type)
+      else next.add(type)
+      return next
+    })
+  }
+
+  if (loading) {
+    return (
+      <div className="flex h-32 items-center justify-center">
+        <LoaderCircle className="size-5 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
+  if (error) {
+    return <div className="px-4 py-3 text-xs text-destructive">{error}</div>
+  }
+
+  if (nodes.length === 0) {
+    return (
+      <div className="px-4 py-3 text-xs text-muted-foreground">暂无知识节点，请先索引文件</div>
+    )
+  }
+
+  return (
+    <div className="h-full overflow-y-auto">
+      {grouped.map(({ type, items }) => {
+        const isCollapsed = collapsed.has(type)
+        const color = NODE_TYPE_COLORS[type] ?? "#94a3b8"
+        const label = NODE_TYPE_LABELS[type] ?? type
+        return (
+          <div key={type} className="border-b border-border/40 last:border-0">
+            <button
+              type="button"
+              onClick={() => toggleCollapsed(type)}
+              className="flex w-full items-center gap-2 px-3 py-2 text-left text-xs font-medium hover:bg-muted/40"
+            >
+              {isCollapsed
+                ? <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" />
+                : <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />}
+              <span
+                className="inline-block h-2 w-2 shrink-0 rounded-full"
+                style={{ background: color }}
+              />
+              <span className="flex-1">{label}</span>
+              <span className="ml-auto text-muted-foreground">{items.length}</span>
+            </button>
+            {!isCollapsed && (
+              <div className="pb-1">
+                {items.map((node) => (
+                  <button
+                    key={node.id}
+                    type="button"
+                    onClick={() => onSelectFile(node.path)}
+                    className="flex w-full items-center gap-2 px-6 py-1 text-left text-xs hover:bg-muted/40 hover:text-foreground text-muted-foreground"
+                    title={node.path}
+                  >
+                    <span className="truncate">{node.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      })}
     </div>
   )
 }
