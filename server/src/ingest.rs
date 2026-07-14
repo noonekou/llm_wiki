@@ -189,7 +189,8 @@ async fn ingest_source_file(
     let current_index =
         read_optional_text(workspace_join(&project.workspace_dir, "wiki/index.md")).await;
 
-    let llm_body = if let Some(config) = &state.config.hosted_llm {
+    let effective_config = state.effective_llm().await;
+    let llm_body = if let Some(config) = effective_config.as_ref() {
         let system_prompt = build_source_summary_system_prompt(
             &project.summary.name,
             &purpose,
@@ -233,7 +234,38 @@ async fn ingest_source_file(
 
     let markdown =
         render_source_summary_markdown(&source_name, rel_path, &source_text, llm_body.as_deref());
-    write_workspace_file(state, project, &summary_rel, &markdown).await?;
+    write_workspace_file(state.clone(), project, &summary_rel, &markdown).await?;
+
+    // Extract entities and concepts from the source using the LLM
+    if let Some(config) = effective_config.as_ref() {
+        let _ = state
+            .append_job_event(job_id, "progress", format!("Extracting entities/concepts from {}", source_name))
+            .await?;
+        match extract_entities_concepts(config, &source_name, &trim_chars(&source_text, MAX_SOURCE_CHARS)).await {
+            Ok(extracted) => {
+                for item in extracted {
+                    let wiki_rel = format!(
+                        "wiki/{}/{}.md",
+                        if item.kind == "entity" { "entities" } else { "concepts" },
+                        slugify(&item.name),
+                    );
+                    // Don't overwrite existing pages
+                    let abs = workspace_join(&project.workspace_dir, &wiki_rel);
+                    if abs.exists() {
+                        continue;
+                    }
+                    let page_md = render_extracted_page(&item, &source_name);
+                    let _ = write_workspace_file(state.clone(), project, &wiki_rel, &page_md).await;
+                }
+            }
+            Err(err) => {
+                let _ = state
+                    .append_job_event(job_id, "warn", format!("Entity/concept extraction failed for {}: {}", source_name, err))
+                    .await?;
+            }
+        }
+    }
+
     Ok(summary_rel)
 }
 
@@ -270,12 +302,12 @@ async fn build_overview_markdown(
 ) -> Result<String, ApiError> {
     let purpose = read_optional_text(workspace_join(&project.workspace_dir, "purpose.md")).await;
 
-    if let Some(config) = &state.config.hosted_llm {
+    if let Some(config) = state.effective_llm().await {
         let context = build_overview_context(pages);
         if !context.is_empty() {
             let prompt = build_overview_prompt(&project.summary.name, &purpose, &context);
             match complete_text(
-                config,
+                &config,
                 "You maintain wiki overview pages. Return only markdown body content without code fences.",
                 &[HostedLlmMessage {
                     role: "user".to_string(),
@@ -529,6 +561,93 @@ async fn write_workspace_file(
     fs::write(&abs_path, contents).await?;
     let _ = state.next_revision(project.summary.id, rel_path).await;
     Ok(())
+}
+
+// ---------- Entity / concept extraction ----------
+
+struct ExtractedItem {
+    kind: String, // "entity" or "concept"
+    name: String,
+    description: String,
+}
+
+async fn extract_entities_concepts(
+    config: &crate::config::HostedLlmConfig,
+    source_name: &str,
+    source_content: &str,
+) -> Result<Vec<ExtractedItem>, ApiError> {
+    let system = "\
+You extract named entities and key concepts from documents for a knowledge wiki.\n\
+Return a JSON object with exactly two arrays:\n\
+  \"entities\": specific real-world things (people, organizations, places, products, documents)\n\
+  \"concepts\": ideas, principles, terms, processes, or domain knowledge\n\
+Each item has \"name\" (concise label) and \"description\" (1-3 sentence markdown description).\n\
+Return ONLY valid JSON, no markdown fences, no explanation.";
+
+    let user = format!(
+        "Extract entities and concepts from this source.\n\nSource: {source_name}\n\n---\n{source_content}\n---"
+    );
+
+    let raw = complete_text(
+        config,
+        system,
+        &[HostedLlmMessage { role: "user".to_string(), content: user }],
+    )
+    .await?;
+
+    parse_extracted_items(&raw)
+}
+
+fn parse_extracted_items(raw: &str) -> Result<Vec<ExtractedItem>, ApiError> {
+    // Strip markdown code fences if present
+    let trimmed = raw.trim();
+    let json_str = if trimmed.starts_with("```") {
+        trimmed
+            .lines()
+            .skip(1)
+            .take_while(|l| !l.trim_start().starts_with("```"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else {
+        trimmed.to_string()
+    };
+
+    let value: serde_json::Value = serde_json::from_str(json_str.trim())
+        .map_err(|e| ApiError::BadRequest(format!("entity extraction JSON parse error: {e}")))?;
+
+    let mut items = Vec::new();
+    for kind in ["entity", "concept"] {
+        let arr_key = format!("{}s", kind); // "entities" or "concepts"
+        if let Some(arr) = value.get(&arr_key).and_then(|v| v.as_array()) {
+            for entry in arr {
+                let name = entry.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                let description = entry.get("description").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
+                if !name.is_empty() {
+                    items.push(ExtractedItem { kind: kind.to_string(), name, description });
+                }
+            }
+        }
+    }
+    Ok(items)
+}
+
+fn render_extracted_page(item: &ExtractedItem, source_name: &str) -> String {
+    [
+        "---".to_string(),
+        format!("type: {}", item.kind),
+        format!("title: \"{}\"", escape_yaml_string(&item.name)),
+        format!("created: {}", today_string()),
+        format!("updated: {}", today_string()),
+        format!("tags: [{}]", item.kind),
+        "related: []".to_string(),
+        format!("sources: [\"{}\"]", escape_yaml_string(source_name)),
+        "---".to_string(),
+        String::new(),
+        format!("# {}", item.name),
+        String::new(),
+        item.description.clone(),
+    ]
+    .join("\n")
 }
 
 fn build_source_summary_system_prompt(
