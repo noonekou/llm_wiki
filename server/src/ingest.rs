@@ -244,10 +244,14 @@ async fn ingest_source_file(
         match extract_entities_concepts(config, &source_name, &trim_chars(&source_text, MAX_SOURCE_CHARS)).await {
             Ok(extracted) => {
                 for item in extracted {
+                    let slug = slugify(&item.name);
+                    if slug.is_empty() {
+                        continue;
+                    }
                     let wiki_rel = format!(
                         "wiki/{}/{}.md",
                         if item.kind == "entity" { "entities" } else { "concepts" },
-                        slugify(&item.name),
+                        slug,
                     );
                     // Don't overwrite existing pages
                     let abs = workspace_join(&project.workspace_dir, &wiki_rel);
@@ -578,11 +582,14 @@ async fn extract_entities_concepts(
 ) -> Result<Vec<ExtractedItem>, ApiError> {
     let system = "\
 You extract named entities and key concepts from documents for a knowledge wiki.\n\
-Return a JSON object with exactly two arrays:\n\
-  \"entities\": specific real-world things (people, organizations, places, products, documents)\n\
-  \"concepts\": ideas, principles, terms, processes, or domain knowledge\n\
-Each item has \"name\" (concise label) and \"description\" (1-3 sentence markdown description).\n\
-Return ONLY valid JSON, no markdown fences, no explanation.";
+Use this EXACT line-based format — one item per line, no JSON:\n\
+  ENTITY: <name> | <one-sentence description>\n\
+  CONCEPT: <name> | <one-sentence description>\n\
+Entities are specific named things: people, organizations, places, products, drugs/medications,\n\
+chemical compounds, medical tests, treatment protocols, diseases, pathogens, biological substances.\n\
+Concepts are abstract ideas, principles, terms, processes, mechanisms, or domain knowledge.\n\
+Aim for 3-10 entities and 3-10 concepts.\n\
+Output ONLY lines starting with ENTITY: or CONCEPT:, nothing else.";
 
     let user = format!(
         "Extract entities and concepts from this source.\n\nSource: {source_name}\n\n---\n{source_content}\n---"
@@ -599,40 +606,44 @@ Return ONLY valid JSON, no markdown fences, no explanation.";
 }
 
 fn parse_extracted_items(raw: &str) -> Result<Vec<ExtractedItem>, ApiError> {
-    // Strip markdown code fences if present
-    let trimmed = raw.trim();
-    let json_str = if trimmed.starts_with("```") {
-        trimmed
-            .lines()
-            .skip(1)
-            .take_while(|l| !l.trim_start().starts_with("```"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    } else {
-        trimmed.to_string()
-    };
-
-    let value: serde_json::Value = serde_json::from_str(json_str.trim())
-        .map_err(|e| ApiError::BadRequest(format!("entity extraction JSON parse error: {e}")))?;
-
     let mut items = Vec::new();
-    for kind in ["entity", "concept"] {
-        let arr_key = format!("{}s", kind); // "entities" or "concepts"
-        if let Some(arr) = value.get(&arr_key).and_then(|v| v.as_array()) {
-            for entry in arr {
-                let name = entry.get("name").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-                let description = entry.get("description").and_then(|v| v.as_str()).unwrap_or("").trim().to_string();
-                if !name.is_empty() {
-                    items.push(ExtractedItem { kind: kind.to_string(), name, description });
-                }
-            }
+    for line in raw.lines() {
+        let line = line.trim();
+        let (kind, rest) = if let Some(r) = line.strip_prefix("ENTITY:") {
+            ("entity", r)
+        } else if let Some(r) = line.strip_prefix("CONCEPT:") {
+            ("concept", r)
+        } else {
+            continue;
+        };
+        // Split on first ` | ` or `|`
+        let (name, description) = if let Some(idx) = rest.find(" | ") {
+            (rest[..idx].trim(), rest[idx + 3..].trim())
+        } else if let Some(idx) = rest.find('|') {
+            (rest[..idx].trim(), rest[idx + 1..].trim())
+        } else {
+            (rest.trim(), "")
+        };
+        if !name.is_empty() {
+            items.push(ExtractedItem {
+                kind: kind.to_string(),
+                name: name.to_string(),
+                description: description.to_string(),
+            });
         }
     }
     Ok(items)
 }
 
 fn render_extracted_page(item: &ExtractedItem, source_name: &str) -> String {
-    [
+    // Derive the wiki source page ID (file stem of the source summary page)
+    let source_stem = source_name
+        .trim_end_matches(".md")
+        .trim_end_matches(".txt")
+        .trim_end_matches(".pdf");
+    let source_link = slugify(source_stem);
+
+    let mut lines = vec![
         "---".to_string(),
         format!("type: {}", item.kind),
         format!("title: \"{}\"", escape_yaml_string(&item.name)),
@@ -646,8 +657,15 @@ fn render_extracted_page(item: &ExtractedItem, source_name: &str) -> String {
         format!("# {}", item.name),
         String::new(),
         item.description.clone(),
-    ]
-    .join("\n")
+    ];
+
+    // Add wikilink to source page so graph edges are created
+    if !source_link.is_empty() {
+        lines.push(String::new());
+        lines.push(format!("**来源**: [[{}]]", source_stem));
+    }
+
+    lines.join("\n")
 }
 
 fn build_source_summary_system_prompt(
